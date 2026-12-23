@@ -365,7 +365,7 @@ def _edge_config_path() -> Path:
     if configured:
         return Path(configured)
     if getattr(sys, "frozen", False):
-        home = Path(os.environ.get("CAMERA_AUTOMATION_HOME") or (Path(os.environ.get("PROGRAMDATA", r"C:\\ProgramData")) / "SnapKeyVisionAI"))
+        home = Path(os.environ.get("CAMERA_AUTOMATION_HOME") or (Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData")) / "SnapKeyVisionAI"))
         return home / "config.yaml"
     return Path("config.yaml")
 
@@ -428,8 +428,10 @@ def connect_edge_to_cloud(body: EdgeCloudConnectRequest):
     try:
         _save_runtime_config()
     except Exception:
-        config.edge = previous_edge
-        config.cloud_sync = previous_sync
+        for key, value in previous_edge.model_dump().items():
+            setattr(config.edge, key, value)
+        for key, value in previous_sync.model_dump().items():
+            setattr(config.cloud_sync, key, value)
         raise HTTPException(500, "Cloud connection was verified, but the local settings could not be saved.")
     return {
         "ok": True,
