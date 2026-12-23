@@ -122,6 +122,7 @@ def test_multi_shop_settings_and_edge_connection(tmp_path, monkeypatch):
     assert feeds.status_code == 200 and feeds.json()["items"][0]["camera_id"] == "entrance"
     preview = client.get("/portal/v1/tenants/tenant-a/feeds/site-2/entrance/snapshot")
     assert preview.status_code == 200 and preview.content == frame
+    assert client.get("/portal/v1/tenants/tenant-b/feeds").status_code == 403
     assert client.patch("/admin/workers/" + worker.json()["id"], json={"active": False}).json()["active"] == 0
     assert client.post("/admin/tenants/tenant-b/workers?site_id=site-2", json={
         "employee_code": "emp-002", "full_name": "Other Tenant Worker", "role": "WORKER"
