@@ -97,6 +97,25 @@ def tenant_events(tenant_id: str, site_id: str | None = None, event_type: str | 
     return {"items": store.list_events(tenant_id, site_id=site_id, event_type=event_type, limit=limit)}
 
 
+@app.get("/portal/v1/tenants/{tenant_id}/alerts")
+def tenant_alerts(tenant_id: str, site_id: str | None = None, status: str | None = None, limit: int = 100, user=Depends(current_user)):
+    if user["role"] != "super_admin" and user["tenant_id"] != tenant_id:
+        raise HTTPException(403, "Tenant access denied.")
+    if status and status.upper() not in {"OPEN", "ACKNOWLEDGED"}:
+        raise HTTPException(400, "Status must be OPEN or ACKNOWLEDGED.")
+    return {"items": store.list_alerts(tenant_id, site_id=site_id, status=status, limit=limit)}
+
+
+@app.post("/portal/v1/tenants/{tenant_id}/alerts/{alert_id}/acknowledge")
+def acknowledge_tenant_alert(tenant_id: str, alert_id: str, user=Depends(current_user)):
+    if user["role"] != "super_admin" and user["tenant_id"] != tenant_id:
+        raise HTTPException(403, "Tenant access denied.")
+    alert = store.acknowledge_alert(tenant_id, alert_id)
+    if not alert:
+        raise HTTPException(404, "Alert not found.")
+    return alert
+
+
 @app.post("/portal/v1/licenses/issue")
 def issue_license(request: LicenseIssueRequest, user=Depends(current_user)):
     if user["role"] != "super_admin":
