@@ -366,6 +366,43 @@ def update_worker(worker_id: str, body: WorkerPatch, user=Depends(current_user))
     return dict(updated)
 
 
+@router.get("/portal/live", response_class=HTMLResponse)
+def live_feeds_page():
+    return HTMLResponse(LIVE_FEEDS_HTML)
+
+
+LIVE_FEEDS_HTML = r"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SnapKey | Live Feeds</title>
+<style>
+:root{font-family:Inter,Segoe UI,Arial,sans-serif;color:#17243a;background:#f4f7fb;--line:#e4eaf2;--muted:#718096;--blue:#2563eb}
+*{box-sizing:border-box}body{margin:0}header{background:#fff;border-bottom:1px solid var(--line);padding:18px 24px;display:flex;justify-content:space-between;align-items:center;gap:12px}
+main{max-width:1200px;margin:28px auto;padding:0 18px}.muted{color:var(--muted);font-size:13px}.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px;margin:16px 0}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.filters{display:grid;grid-template-columns:1fr 1fr auto;gap:14px}
+label{display:block;font-size:12px;font-weight:700;margin:0 0 6px;color:#526176}input,select{width:100%;height:42px;border:1px solid #cbd5e1;border-radius:8px;padding:0 11px;font:inherit}
+button{border:0;border-radius:8px;padding:10px 14px;background:var(--blue);color:white;font-weight:700;cursor:pointer}.secondary{background:#edf2f8;color:#24344d}
+.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.feed{padding:0;overflow:hidden}.feed-head{padding:14px 16px;display:flex;justify-content:space-between;gap:10px}.feed img{display:block;width:100%;aspect-ratio:16/9;object-fit:contain;background:#101827}.pill{font-size:12px;font-weight:700;color:#166534}.offline{color:#b45309}.hidden{display:none}
+@media(max-width:760px){.grid,.filters{grid-template-columns:1fr}}
+</style></head><body>
+<header><div><b>SNAPKEY VISION AI</b><div class="muted">Live camera previews</div></div><nav class="row"><a href="/portal/settings">Settings</a><a href="/portal/workers">Workers</a><a href="/portal/alerts">Alerts</a><a href="/portal/dashboard">Activity</a><button id="logout" class="secondary hidden" onclick="logout()">Sign out</button></nav></header>
+<main><h1>Live Feeds</h1><p class="muted">Secure, low-bandwidth previews relayed outbound from each Windows EXE. The cloud keeps only the latest frame in memory; it does not record video.</p>
+<section id="login" class="card"><h2>Sign in</h2><div class="filters"><div><label>Email</label><input id="email" type="email" autocomplete="username"></div><div><label>Password</label><input id="password" type="password" autocomplete="current-password"></div></div><p style="margin-top:14px"><button onclick="login()">Sign in</button></p><p id="error" class="muted"></p></section>
+<section id="app" class="hidden"><div class="card"><div class="filters"><div><label>Tenant ID</label><input id="tenant" placeholder="tenant_001"></div><div><label>Shop</label><select id="site"><option value="">All shops</option></select></div><div><label>&nbsp;</label><button onclick="loadFeeds()">Refresh feeds</button></div></div><p id="feed-status" class="muted" style="margin-top:12px">Waiting for camera devices…</p></div><div id="feeds" class="grid"></div></section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+async function api(url,opts={}){const r=await fetch(url,{...opts,headers:{'Content-Type':'application/json',...(opts.headers||{})}});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.detail||'Request failed');return d}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+async function login(){try{await api('/auth/login',{method:'POST',body:JSON.stringify({email:$('email').value,password:$('password').value})});await load()}catch(e){$('error').textContent=e.message}}
+async function logout(){await api('/auth/logout',{method:'POST'});location.reload()}
+async function load(){try{const me=await api('/auth/me');$('login').classList.add('hidden');$('app').classList.remove('hidden');$('logout').classList.remove('hidden');if(me.role!=='super_admin'){$('tenant').value=me.tenant_id;$('tenant').readOnly=true}await loadSites();await loadFeeds()}catch(e){$('login').classList.remove('hidden');$('error').textContent=e.message}}
+async function loadSites(){const tenant=$('tenant').value.trim();if(!tenant)return;const d=await api('/admin/tenants/'+encodeURIComponent(tenant)+'/sites');$('site').innerHTML='<option value="">All shops</option>'+d.items.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name)+'</option>').join('')}
+async function loadFeeds(){const tenant=$('tenant').value.trim();if(!tenant)return;try{const d=await api('/portal/v1/tenants/'+encodeURIComponent(tenant)+'/feeds');const items=d.items.filter(x=>!$('site').value||x.site_id===$('site').value);$('feed-status').textContent=items.length?items.length+' camera feed(s) found. Previews refresh approximately once per second.':'No camera frames have reached the cloud yet. Check that the EXE is running, cloud sync is enabled, and the camera is online.';$('feeds').innerHTML=items.length?items.map(x=>{const src='/portal/v1/tenants/'+encodeURIComponent(tenant)+'/feeds/'+encodeURIComponent(x.site_id)+'/'+encodeURIComponent(x.camera_id)+'/snapshot';return '<article class="card feed"><div class="feed-head"><div><b>'+esc(x.camera_id)+'</b><div class="muted">Shop '+esc(x.site_id)+' · Device '+esc(x.edge_id)+'</div></div><span class="pill '+(x.online?'':'offline')+'">'+(x.online?'LIVE':'STALE')+'</span></div><img class="feed-image" data-src="'+src+'" alt="Camera preview for '+esc(x.camera_id)+'"></article>'}).join(''):'';refreshFrames()}catch(e){$('feed-status').textContent=e.message}}
+function refreshFrames(){document.querySelectorAll('.feed-image').forEach(img=>{img.src=img.dataset.src+'?t='+Date.now()})}
+setInterval(refreshFrames,1500);
+setInterval(loadFeeds,10000);
+load();
+</script></body></html>"""
+
+
 @router.get("/portal/alerts", response_class=HTMLResponse)
 def alerts_page():
     return HTMLResponse(ALERTS_HTML)
