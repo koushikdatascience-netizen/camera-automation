@@ -84,6 +84,17 @@ def test_multi_shop_settings_and_edge_connection(tmp_path, monkeypatch):
     assert shop_device.status_code == 200
     assert client.get("/admin/tenants/tenant-a/devices").status_code == 200
     assert client.post("/admin/tenants/tenant-b/sites/site-2/devices", json={"edge_id": "edge-forbidden"}).status_code == 403
+
+    worker = client.post("/admin/tenants/tenant-a/workers?site_id=site-2", json={
+        "employee_code": "emp-001", "full_name": "Test Worker", "role": "WORKER"
+    })
+    assert worker.status_code == 200
+    assert worker.json()["employee_code"] == "EMP-001"
+    assert client.get("/admin/tenants/tenant-a/workers?site_id=site-2").json()["items"][0]["full_name"] == "Test Worker"
+    assert client.patch("/admin/workers/" + worker.json()["id"], json={"active": False}).json()["active"] == 0
+    assert client.post("/admin/tenants/tenant-b/workers?site_id=site-2", json={
+        "employee_code": "emp-002", "full_name": "Other Tenant Worker", "role": "WORKER"
+    }).status_code == 403
     assert client.post("/admin/tenants/tenant-a/sites", json={"site_id": "site-3", "name": "Shop Three"}).status_code == 403
     assert client.post("/admin/tenants", json={
         "name": "Other", "tenant_id": "tenant-b", "shop_name": "Shop Two",
@@ -125,6 +136,7 @@ def test_settings_page_and_health(tmp_path, monkeypatch):
     assert page.status_code == 200
     assert "SNAPKEY" in page.text and "Connect a Windows EXE" in page.text
     assert client.get("/portal/dashboard").status_code == 401
+    assert client.get("/portal/workers").status_code == 200
     client.post("/auth/login", json={"email": "owner@example.test", "password": "correct-horse-battery-staple"})
     assert client.get("/portal/dashboard").status_code == 200
     assert "Latest events" not in page.text
