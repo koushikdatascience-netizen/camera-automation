@@ -159,7 +159,7 @@ def login(body: LoginRequest, response: Response):
     if not row or not _password_ok(body.password, row["password_hash"]):
         raise HTTPException(401, "Email or password is incorrect.")
     token = _session_token(dict(row))
-    response.set_cookie("snapkey_session", token, httponly=True, secure=True, samesite="lax", max_age=28800, path="/")
+    response.set_cookie("snapkey_session", token, httponly=True, secure=os.getenv("SNAPKEY_COOKIE_SECURE", "1") == "1", samesite="lax", max_age=28800, path="/")
     return {"ok": True, "user": {"email": row["email"], "role": row["role"], "tenant_id": row["tenant_id"]}}
 
 
