@@ -23,7 +23,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install focused portal test dependencies
-        run: python -m pip install "fastapi>=0.115" "pydantic>=2.8" "httpx>=0.27" "pytest>=8.0" "cryptography>=43.0"
+        run: python -m pip install "fastapi>=0.115" "pydantic>=2.8" "httpx>=0.27" "pytest>=8.0" "cryptography>=43.0" "PyYAML>=6.0"
       - name: Compile changed Python modules
         run: python -m compileall -q cloud_portal camera_service/sync_worker.py
       - name: Run multi-shop portal tests
