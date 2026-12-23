@@ -91,6 +91,9 @@ def test_multi_shop_settings_and_edge_connection(tmp_path, monkeypatch):
     assert worker.status_code == 200
     assert worker.json()["employee_code"] == "EMP-001"
     assert client.get("/admin/tenants/tenant-a/workers?site_id=site-2").json()["items"][0]["full_name"] == "Test Worker"
+    shop_device_token = shop_device.json()["api_token"]
+    edge_roster = client.get("/edge/v1/workers", headers={"Authorization": f"Bearer {shop_device_token}"})
+    assert edge_roster.status_code == 200 and edge_roster.json()["items"][0]["employee_code"] == "EMP-001"
     assert client.patch("/admin/workers/" + worker.json()["id"], json={"active": False}).json()["active"] == 0
     assert client.post("/admin/tenants/tenant-b/workers?site_id=site-2", json={
         "employee_code": "emp-002", "full_name": "Other Tenant Worker", "role": "WORKER"
