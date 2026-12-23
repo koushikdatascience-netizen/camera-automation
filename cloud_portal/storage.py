@@ -36,6 +36,15 @@ class PortalStore:
                 CREATE TABLE IF NOT EXISTS tenants(id TEXT PRIMARY KEY, name TEXT, created_at TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS sites(id TEXT NOT NULL, tenant_id TEXT NOT NULL, name TEXT, created_at TEXT NOT NULL, PRIMARY KEY(id, tenant_id));
                 CREATE TABLE IF NOT EXISTS edge_machines(id TEXT NOT NULL, tenant_id TEXT NOT NULL, site_id TEXT NOT NULL, last_seen_at TEXT NOT NULL, PRIMARY KEY(id, tenant_id, site_id));
+                CREATE TABLE IF NOT EXISTS edge_cameras(
+                    tenant_id TEXT NOT NULL, site_id TEXT NOT NULL, edge_id TEXT NOT NULL,
+                    camera_id TEXT NOT NULL, name TEXT NOT NULL, source_type TEXT NOT NULL,
+                    camera_role TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1,
+                    online INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'UNKNOWN',
+                    last_seen_at TEXT NOT NULL,
+                    PRIMARY KEY(tenant_id,site_id,edge_id,camera_id)
+                );
+                CREATE INDEX IF NOT EXISTS idx_edge_cameras_scope ON edge_cameras(tenant_id,site_id,edge_id);
                 CREATE TABLE IF NOT EXISTS edge_events(id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, site_id TEXT NOT NULL, edge_id TEXT NOT NULL, store_id TEXT, camera_id TEXT, event_type TEXT NOT NULL, event_time TEXT NOT NULL, received_at TEXT NOT NULL, payload_json TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'OPEN', acknowledged_at TEXT);
                 CREATE INDEX IF NOT EXISTS idx_edge_events_tenant_time ON edge_events(tenant_id, site_id, event_time);
                 CREATE INDEX IF NOT EXISTS idx_edge_events_type ON edge_events(tenant_id, event_type, event_time);
@@ -80,6 +89,54 @@ class PortalStore:
                 ),
             )
         return {"ok": True, "event_id": event_id, "tenant_id": tenant_id, "site_id": site_id}
+
+    def sync_edge_cameras(self, tenant_id: str, site_id: str, edge_id: str, cameras: list[dict[str, Any]]) -> int:
+        now = self.now()
+        accepted = []
+        for item in cameras[:256]:
+            if not isinstance(item, dict):
+                continue
+            camera_id = str(item.get("camera_id") or "").strip()[:128]
+            if not camera_id:
+                continue
+            accepted.append((
+                tenant_id, site_id, edge_id, camera_id,
+                str(item.get("name") or camera_id)[:128],
+                str(item.get("source_type") or "unknown")[:32],
+                str(item.get("camera_role") or "GENERAL")[:32],
+                1 if item.get("enabled", True) else 0,
+                1 if item.get("online", False) else 0,
+                str(item.get("state") or "UNKNOWN")[:32],
+                now,
+            ))
+        with self._lock, self._conn() as conn:
+            conn.execute(
+                "DELETE FROM edge_cameras WHERE tenant_id=? AND site_id=? AND edge_id=?",
+                (tenant_id, site_id, edge_id),
+            )
+            if accepted:
+                conn.executemany(
+                    """INSERT INTO edge_cameras(
+                        tenant_id,site_id,edge_id,camera_id,name,source_type,camera_role,
+                        enabled,online,state,last_seen_at
+                    ) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                    accepted,
+                )
+        return len(accepted)
+
+    def list_cameras(self, tenant_id: str, site_id: str | None = None) -> list[dict[str, Any]]:
+        query = """SELECT c.*, m.last_seen_at AS edge_last_seen_at
+                   FROM edge_cameras c
+                   LEFT JOIN edge_machines m
+                     ON m.id=c.edge_id AND m.tenant_id=c.tenant_id AND m.site_id=c.site_id
+                   WHERE c.tenant_id=?"""
+        args: list[Any] = [tenant_id]
+        if site_id:
+            query += " AND c.site_id=?"
+            args.append(site_id)
+        query += " ORDER BY c.site_id,c.edge_id,c.name"
+        with self._conn() as conn:
+            return [dict(row) for row in conn.execute(query, args).fetchall()]
 
     def list_events(self, tenant_id: str, site_id: str | None = None, event_type: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
         query = "SELECT * FROM edge_events WHERE tenant_id=?"
