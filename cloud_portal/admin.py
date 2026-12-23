@@ -13,21 +13,21 @@ from typing import Any
 
 from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Response
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, Field
 
 router = APIRouter()
-DB_PATH = os.getenv("SNAPKEY_PORTAL_DB", "data/cloud_portal.db")
+def _db_path() -> str:\n    return os.getenv("SNAPKEY_PORTAL_DB", "data/cloud_portal.db")
 SESSION_SECRET = os.getenv("SNAPKEY_PORTAL_SESSION_SECRET", "").strip()
 
 
 def _db():
-    conn = sqlite3.connect(DB_PATH, timeout=30)
+    conn = sqlite3.connect(_db_path(), timeout=30)
     conn.row_factory = sqlite3.Row
     return conn
 
 
 def _init_auth_tables():
-    os.makedirs(os.path.dirname(DB_PATH) or ".", exist_ok=True)
+    os.makedirs(os.path.dirname(_db_path()) or ".", exist_ok=True)
     with _db() as conn:
         conn.executescript("""
         CREATE TABLE IF NOT EXISTS portal_users(
@@ -130,7 +130,7 @@ def authenticate_edge(authorization: str | None) -> dict[str, str]:
 
 
 class LoginRequest(BaseModel):
-    email: EmailStr
+    email: str = Field(min_length=5, max_length=254, pattern=r"^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")
     password: str = Field(min_length=1, max_length=256)
 
 
@@ -139,7 +139,7 @@ class TenantCreate(BaseModel):
     tenant_id: str = Field(min_length=2, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
     shop_name: str = Field(min_length=2, max_length=120)
     site_id: str = Field(min_length=2, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
-    admin_email: EmailStr
+    admin_email: str = Field(min_length=5, max_length=254, pattern=r"^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")
     temporary_password: str = Field(min_length=12, max_length=256)
 
 
@@ -289,7 +289,7 @@ table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:12px;bor
 <div><label>Shop admin email</label><input id="admin-email" type="email"></div><div><label>Temporary password (12+ characters)</label><input id="admin-password" type="password"></div>
 </div><p style="margin:14px 0"><button onclick="createShop()">Create shop</button></p></div>
 <div class="card"><h2>Shops</h2><div id="shops" class="muted">Loading…</div></div>
-<div class="card"><h2>Connect a Windows EXE</h2><p class="muted">Create a unique credential for one shop device. The token is shown once; paste it into that shop's local EXE cloud-sync configuration.</p>
+<div id="device-card" class="card"><h2>Connect a Windows EXE</h2><p class="muted">Create a unique credential for one shop device. The token is shown once; paste it into that shop's local EXE cloud-sync configuration.</p>
 <div class="grid"><div><label>Tenant ID</label><input id="device-tenant" placeholder="tenant_001"></div><div><label>Shop ID</label><input id="device-site" placeholder="shop_001"></div><div><label>Device ID</label><input id="device-edge" placeholder="edge_shop_001"></div></div>
 <p style="margin:14px 0"><button onclick="provision()">Generate device credential</button></p><div id="credential" class="notice hidden"></div></div>
 </section></main>
@@ -297,7 +297,7 @@ table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:12px;bor
 async function api(url,opts={}){const r=await fetch(url,{...opts,headers:{'Content-Type':'application/json',...(opts.headers||{})}});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.detail||'Request failed');return d}
 async function login(){try{await api('/auth/login',{method:'POST',body:JSON.stringify({email:email.value,password:password.value})});await load()}catch(e){document.getElementById('login-error').textContent=e.message}}
 async function logout(){await api('/auth/logout',{method:'POST'});location.reload()}
-async function load(){try{const me=await api('/auth/me');document.getElementById('login').classList.add('hidden');document.getElementById('app').classList.remove('hidden');document.getElementById('logout').classList.remove('hidden');document.getElementById('account').textContent=me.email;document.getElementById('role').textContent=me.role==='super_admin'?'SUPER ADMIN':'SHOP ADMIN';if(me.role==='super_admin'){document.getElementById('create-shop').classList.remove('hidden');const t=await api('/admin/tenants');document.getElementById('shops').innerHTML='<table><tr><th>Tenant</th><th>Name</th><th>Shops</th></tr>'+t.items.map(x=>'<tr><td>'+esc(x.id)+'</td><td>'+esc(x.name)+'</td><td>'+x.site_count+'</td></tr>').join('')+'</table>'}else{document.getElementById('device-tenant').value=me.tenant_id;document.getElementById('shops').textContent='Your account is restricted to tenant '+me.tenant_id+'.';document.getElementById('create-shop').classList.add('hidden');document.querySelector('#app .card:nth-of-type(3)').classList.add('hidden')} }catch(e){document.getElementById('login').classList.remove('hidden')}}
+async function load(){try{const me=await api('/auth/me');document.getElementById('login').classList.add('hidden');document.getElementById('app').classList.remove('hidden');document.getElementById('logout').classList.remove('hidden');document.getElementById('account').textContent=me.email;document.getElementById('role').textContent=me.role==='super_admin'?'SUPER ADMIN':'SHOP ADMIN';if(me.role==='super_admin'){document.getElementById('create-shop').classList.remove('hidden');const t=await api('/admin/tenants');document.getElementById('shops').innerHTML='<table><tr><th>Tenant</th><th>Name</th><th>Shops</th></tr>'+t.items.map(x=>'<tr><td>'+esc(x.id)+'</td><td>'+esc(x.name)+'</td><td>'+x.site_count+'</td></tr>').join('')+'</table>'}else{document.getElementById('device-tenant').value=me.tenant_id;document.getElementById('shops').textContent='Your account is restricted to tenant '+me.tenant_id+'.';document.getElementById('create-shop').classList.add('hidden');document.getElementById('device-card').classList.add('hidden')} }catch(e){document.getElementById('login').classList.remove('hidden')}}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 async function createShop(){try{await api('/admin/tenants',{method:'POST',body:JSON.stringify({name:tenantName.value,tenant_id:tenantId.value,shop_name:shopName.value,site_id:siteId.value,admin_email:adminEmail.value,temporary_password:adminPassword.value})});alert('Shop and administrator created.');await load()}catch(e){alert(e.message)}}
 async function provision(){try{const d=await api('/admin/tenants/'+encodeURIComponent(deviceTenant.value)+'/sites/'+encodeURIComponent(deviceSite.value)+'/devices',{method:'POST',body:JSON.stringify({edge_id:deviceEdge.value})});credential.classList.remove('hidden');credential.innerHTML='<b>Copy this token now. It will not be shown again.</b><p style="word-break:break-all">'+esc(d.api_token)+'</p><button onclick="navigator.clipboard.writeText('+JSON.stringify(d.api_token)+')">Copy token</button><p>Set cloud_sync.enabled=true, cloud_sync.base_url to this portal URL, and cloud_sync.api_token to this value in the EXE configuration.</p>'}catch(e){alert(e.message)}}
