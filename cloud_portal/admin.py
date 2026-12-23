@@ -293,7 +293,38 @@ def edge_heartbeat(payload: dict[str, Any], authorization: str | None = Header(d
         conn.execute(
             "UPDATE edge_credentials SET last_seen_at=? WHERE tenant_id=? AND site_id=? AND edge_id=? AND revoked=0",
             (now, payload["tenant_id"], payload["site_id"], payload["edge_id"])
-        )
+        );
+        camera_items = (payload.get("status") or {}).get("cameras")
+        if isinstance(camera_items, list):
+            conn.execute(
+                "DELETE FROM edge_cameras WHERE tenant_id=? AND site_id=? AND edge_id=?",
+                (payload["tenant_id"], payload["site_id"], payload["edge_id"]),
+            )
+            accepted = []
+            for item in camera_items[:256]:
+                if not isinstance(item, dict):
+                    continue
+                camera_id = str(item.get("camera_id") or "").strip()[:128]
+                if not camera_id:
+                    continue
+                accepted.append((
+                    payload["tenant_id"], payload["site_id"], payload["edge_id"], camera_id,
+                    str(item.get("name") or camera_id)[:128],
+                    str(item.get("source_type") or "unknown")[:32],
+                    str(item.get("camera_role") or "GENERAL")[:32],
+                    1 if item.get("enabled", True) else 0,
+                    1 if item.get("online", False) else 0,
+                    str(item.get("state") or "UNKNOWN")[:32],
+                    now,
+                ))
+            if accepted:
+                conn.executemany(
+                    """INSERT INTO edge_cameras(
+                        tenant_id,site_id,edge_id,camera_id,name,source_type,camera_role,
+                        enabled,online,state,last_seen_at
+                    ) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                    accepted,
+                )
     return {"ok": True, "received_at": now}
 
 
