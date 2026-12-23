@@ -130,7 +130,7 @@ def authenticate_edge(authorization: str | None) -> dict[str, str]:
 
 
 class LoginRequest(BaseModel):
-    email: str = Field(min_length=5, max_length=254, pattern=r"^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")
+    email: str = Field(min_length=5, max_length=254, pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
     password: str = Field(min_length=1, max_length=256)
 
 
@@ -139,7 +139,7 @@ class TenantCreate(BaseModel):
     tenant_id: str = Field(min_length=2, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
     shop_name: str = Field(min_length=2, max_length=120)
     site_id: str = Field(min_length=2, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
-    admin_email: str = Field(min_length=5, max_length=254, pattern=r"^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")
+    admin_email: str = Field(min_length=5, max_length=254, pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
     temporary_password: str = Field(min_length=12, max_length=256)
 
 
@@ -294,12 +294,12 @@ table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:12px;bor
 <p style="margin:14px 0"><button onclick="provision()">Generate device credential</button></p><div id="credential" class="notice hidden"></div></div>
 </section></main>
 <script>
-async function api(url,opts={}){const r=await fetch(url,{...opts,headers:{'Content-Type':'application/json',...(opts.headers||{})}});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.detail||'Request failed');return d}
-async function login(){try{await api('/auth/login',{method:'POST',body:JSON.stringify({email:email.value,password:password.value})});await load()}catch(e){document.getElementById('login-error').textContent=e.message}}
+const $=id=>document.getElementById(id);\nasync function api(url,opts={}){const r=await fetch(url,{...opts,headers:{'Content-Type':'application/json',...(opts.headers||{})}});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.detail||'Request failed');return d}
+async function login(){try{await api('/auth/login',{method:'POST',body:JSON.stringify({email:$('email').value,password:$('password').value})});await load()}catch(e){$('login-error').textContent=e.message}}
 async function logout(){await api('/auth/logout',{method:'POST'});location.reload()}
 async function load(){try{const me=await api('/auth/me');document.getElementById('login').classList.add('hidden');document.getElementById('app').classList.remove('hidden');document.getElementById('logout').classList.remove('hidden');document.getElementById('account').textContent=me.email;document.getElementById('role').textContent=me.role==='super_admin'?'SUPER ADMIN':'SHOP ADMIN';if(me.role==='super_admin'){document.getElementById('create-shop').classList.remove('hidden');const t=await api('/admin/tenants');document.getElementById('shops').innerHTML='<table><tr><th>Tenant</th><th>Name</th><th>Shops</th></tr>'+t.items.map(x=>'<tr><td>'+esc(x.id)+'</td><td>'+esc(x.name)+'</td><td>'+x.site_count+'</td></tr>').join('')+'</table>'}else{document.getElementById('device-tenant').value=me.tenant_id;document.getElementById('shops').textContent='Your account is restricted to tenant '+me.tenant_id+'.';document.getElementById('create-shop').classList.add('hidden');document.getElementById('device-card').classList.add('hidden')} }catch(e){document.getElementById('login').classList.remove('hidden')}}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-async function createShop(){try{await api('/admin/tenants',{method:'POST',body:JSON.stringify({name:tenantName.value,tenant_id:tenantId.value,shop_name:shopName.value,site_id:siteId.value,admin_email:adminEmail.value,temporary_password:adminPassword.value})});alert('Shop and administrator created.');await load()}catch(e){alert(e.message)}}
-async function provision(){try{const d=await api('/admin/tenants/'+encodeURIComponent(deviceTenant.value)+'/sites/'+encodeURIComponent(deviceSite.value)+'/devices',{method:'POST',body:JSON.stringify({edge_id:deviceEdge.value})});credential.classList.remove('hidden');credential.innerHTML='<b>Copy this token now. It will not be shown again.</b><p style="word-break:break-all">'+esc(d.api_token)+'</p><button onclick="navigator.clipboard.writeText('+JSON.stringify(d.api_token)+')">Copy token</button><p>Set cloud_sync.enabled=true, cloud_sync.base_url to this portal URL, and cloud_sync.api_token to this value in the EXE configuration.</p>'}catch(e){alert(e.message)}}
+async function createShop(){try{await api('/admin/tenants',{method:'POST',body:JSON.stringify({name:$('tenant-name').value,tenant_id:$('tenant-id').value,shop_name:$('shop-name').value,site_id:$('site-id').value,admin_email:$('admin-email').value,temporary_password:$('admin-password').value})});alert('Shop and administrator created.');await load()}catch(e){alert(e.message)}}
+async function provision(){try{const d=await api('/admin/tenants/'+encodeURIComponent($('device-tenant').value)+'/sites/'+encodeURIComponent($('device-site').value)+'/devices',{method:'POST',body:JSON.stringify({edge_id:$('device-edge').value})});$('credential').classList.remove('hidden');$('credential').textContent='Credential created. Copy the token now; it will not be shown again: '+d.api_token+' — configure cloud_sync.base_url and cloud_sync.api_token in the EXE.'}catch(e){alert(e.message)}}
 load();
 </script></body></html>"""
