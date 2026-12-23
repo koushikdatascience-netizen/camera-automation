@@ -8,10 +8,11 @@ from typing import Any
 class LatestFeedCache:
     """In-memory latest-frame relay. Frames are never written to disk."""
 
-    def __init__(self, stale_after_seconds: float = 12.0):
+    def __init__(self, stale_after_seconds: float = 12.0, min_interval_seconds: float = 0.4):
         self._lock = threading.RLock()
         self._frames: dict[tuple[str, str, str, str], dict[str, Any]] = {}
         self.stale_after_seconds = stale_after_seconds
+        self.min_interval_seconds = min_interval_seconds
 
     @staticmethod
     def _now() -> datetime:
@@ -21,7 +22,13 @@ class LatestFeedCache:
         received = self._now()
         key = (tenant_id, site_id, edge_id, camera_id)
         with self._lock:
+            previous = self._frames.get(key)
+            if previous and (received - previous["received_at"]).total_seconds() < self.min_interval_seconds:
+                raise ValueError("Frame rate limit exceeded for this camera.")
             self._frames[key] = {"frame": frame, "received_at": received}
+            expired = [old_key for old_key, value in self._frames.items() if (received - value["received_at"]).total_seconds() > 60]
+            for old_key in expired:
+                self._frames.pop(old_key, None)
         return received.isoformat()
 
     def list_feeds(self, tenant_id: str) -> list[dict[str, Any]]:
