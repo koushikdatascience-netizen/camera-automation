@@ -122,6 +122,40 @@ async def upload_live_frame(camera_id: str, request: Request, authorization: str
     return {"ok": True, "camera_id": camera_id, "received_at": received_at}
 
 
+@app.get("/portal/v1/tenants/{tenant_id}/cameras")
+def tenant_cameras(tenant_id: str, site_id: str | None = None, user=Depends(current_user)):
+    if user["role"] != "super_admin" and user["tenant_id"] != tenant_id:
+        raise HTTPException(403, "Tenant access denied.")
+    return {"items": store.list_cameras(tenant_id, site_id=site_id)}
+
+
+@app.get("/portal/cameras", response_class=HTMLResponse)
+def portal_cameras_page(user=Depends(current_user)):
+    return HTMLResponse("""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SnapKey | Cameras</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f7fb;color:#17243a;font:15px Inter,Segoe UI,Arial,sans-serif}
+header{background:#fff;border-bottom:1px solid #e2e8f0;padding:18px 24px;display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+nav{display:flex;gap:14px;flex-wrap:wrap}a{color:#2563eb;text-decoration:none}main{max-width:1180px;margin:28px auto;padding:0 18px}
+.card{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:18px;margin:14px 0}
+.controls{display:flex;gap:12px;flex-wrap:wrap}input,select,button{height:40px;border:1px solid #cbd5e1;border-radius:8px;padding:0 12px;font:inherit}button{background:#2563eb;color:white;border:0;font-weight:700;cursor:pointer}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:11px;border-bottom:1px solid #edf2f7;font-size:13px}th{font-size:11px;color:#718096}.muted{color:#718096;font-size:13px}.ok{color:#087443}.warn{color:#9a6700}.offline{color:#b42318}
+</style></head><body>
+<header><div><b>SNAPKEY VISION AI</b><div class="muted">Central camera inventory · grouped by shop and PC</div></div>
+<nav><a href="/portal/settings">Settings</a><a href="/portal/dashboard">Activity</a><a href="/portal/workers">Workers</a><a href="/portal/alerts">Alerts</a><a href="/portal/live">Live feeds</a></nav></header>
+<main><h1>All shop cameras</h1><p class="muted">Camera inventory is reported by each registered Windows PC. Stream URLs and camera passwords are never sent to this page.</p>
+<section class="card"><div class="controls"><input id="tenant" placeholder="Tenant ID"><select id="site"><option value="">All shops</option></select><button onclick="loadCameras()">Refresh</button></div><p id="status" class="muted"></p></section>
+<section class="card"><div id="cameras" class="muted">Loading cameras…</div></section></main>
+<script>
+const $=id=>document.getElementById(id);
+async function api(url){const r=await fetch(url);const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.detail||'Unable to load cameras');return d}
+function esc(v){return String(v??'-').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+async function init(){try{const me=await api('/auth/me');let tenants=[];if(me.role==='super_admin'){tenants=(await api('/admin/tenants')).items;$('tenant').value=tenants[0]?.id||'';$('tenant').addEventListener('change',loadSites)}else{$('tenant').value=me.tenant_id;$('tenant').disabled=true}await loadSites();await loadCameras()}catch(e){$('status').textContent=e.message}}
+async function loadSites(){const tenant=$('tenant').value.trim();if(!tenant)return;const d=await api('/admin/tenants/'+encodeURIComponent(tenant)+'/sites');$('site').innerHTML='<option value="">All shops</option>'+d.items.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name)+' ('+esc(x.id)+')</option>').join('')}
+async function loadCameras(){try{const tenant=$('tenant').value.trim();if(!tenant){$('status').textContent='No tenant selected.';return}const params=new URLSearchParams();if($('site').value)params.set('site_id',$('site').value);const d=await api('/portal/v1/tenants/'+encodeURIComponent(tenant)+'/cameras?'+params);const rows=d.items||[];$('status').textContent=rows.length+' camera(s) reported by connected PCs.';if(!rows.length){$('cameras').textContent='No camera inventory received yet. Open Cloud Connection on each PC and wait for its next heartbeat.';return}const groups={};for(const x of rows){const k=x.site_id+' / '+x.edge_id;(groups[k]??=[]).push(x)}$('cameras').innerHTML=Object.entries(groups).map(([k,items])=>'<h2>'+esc(k)+'</h2><div style="overflow:auto"><table><tr><th>Camera</th><th>Type</th><th>Role</th><th>Enabled</th><th>Camera status</th><th>PC last seen</th></tr>'+items.map(x=>{const age=x.edge_last_seen_at?Date.now()-Date.parse(x.edge_last_seen_at):Infinity;const pcOnline=age<90000;return '<tr><td>'+esc(x.name)+'<div class="muted">'+esc(x.camera_id)+'</div></td><td>'+esc(x.source_type)+'</td><td>'+esc(x.camera_role)+'</td><td>'+ (x.enabled?'Yes':'No')+'</td><td class="'+(x.online&&pcOnline?'ok':'warn')+'">'+(pcOnline?(x.online?'Online':'Offline'):'PC offline')+'</td><td>'+esc(x.edge_last_seen_at||'Never')+'</td></tr>'}).join('')+'</table></div>').join('')}catch(e){$('status').textContent=e.message}}
+init();
+</script></body></html>""")
+
+
 @app.get("/portal/v1/tenants/{tenant_id}/feeds")
 def tenant_live_feeds(tenant_id: str, user=Depends(current_user)):
     if user["role"] != "super_admin" and user["tenant_id"] != tenant_id:
