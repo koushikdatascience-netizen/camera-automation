@@ -64,10 +64,23 @@ class EdgeSyncWorker:
                 self._remember(result)
                 return result
 
+            heartbeat_error = None
+            try:
+                self.cloud_client.heartbeat(self.edge_config, {
+                    "state": "online",
+                    "sync_worker_running": bool(self._thread and self._thread.is_alive()),
+                    "reported_at": self.store.now(),
+                })
+            except Exception as exc:
+                heartbeat_error = str(exc)
+
             license_status = self.license_manager.status()
             if not license_status.active:
                 result = SyncRunResult(enabled=True, blocked=True, message=license_status.reason)
-                self._remember(result, {"license": license_status.model_dump()})
+                extra = {"license": license_status.model_dump()}
+                if heartbeat_error:
+                    extra["heartbeat_error"] = heartbeat_error
+                self._remember(result, extra)
                 return result
 
             synced = 0
@@ -82,7 +95,7 @@ class EdgeSyncWorker:
                     self.store.mark_event_failed(row["id"], str(exc))
                     failed += 1
 
-            result = SyncRunResult(enabled=True, synced=synced, failed=failed)
+            result = SyncRunResult(enabled=True, synced=synced, failed=failed, message=("Heartbeat failed: " + heartbeat_error) if heartbeat_error else "")
             self._remember(result)
             return result
 
