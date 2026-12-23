@@ -100,6 +100,11 @@ class CloudSyncConfig(BaseModel):
     batch_size: int = 50
     interval_seconds: float = 15.0
 
+class LiveFeedConfig(BaseModel):
+    enabled: bool = False
+    fps: float = 1.0
+
+
 class AlertConfig(BaseModel):
     whatsapp_enabled: bool = False
     whatsapp_recipients: list[str] = Field(default_factory=list)
@@ -131,6 +136,7 @@ class AppConfig(BaseModel):
     yolo_model: str = "yolo11m.pt"
     edge: EdgeConfig = Field(default_factory=EdgeConfig)
     cloud_sync: CloudSyncConfig = Field(default_factory=CloudSyncConfig)
+    live_feed: LiveFeedConfig = Field(default_factory=LiveFeedConfig)
     alerts: AlertConfig = Field(default_factory=AlertConfig)
     evidence: EvidenceConfig = Field(default_factory=EvidenceConfig)
     recognition: RecognitionConfig = Field(default_factory=RecognitionConfig)
