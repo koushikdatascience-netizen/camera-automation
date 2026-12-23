@@ -124,4 +124,8 @@ def test_settings_page_and_health(tmp_path, monkeypatch):
     page = client.get("/portal/settings")
     assert page.status_code == 200
     assert "SNAPKEY" in page.text and "Connect a Windows EXE" in page.text
+    assert client.get("/portal/dashboard").status_code == 401
+    client.post("/auth/login", json={"email": "owner@example.test", "password": "correct-horse-battery-staple"})
+    assert client.get("/portal/dashboard").status_code == 200
+    assert "Latest events" not in page.text
     assert client.get("/portal").status_code == 200
