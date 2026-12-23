@@ -29,12 +29,13 @@ class SyncRunResult:
 class EdgeSyncWorker:
     """Best-effort local queue drain for cloud portal/mobile visibility."""
 
-    def __init__(self, store, cloud_client, edge_config, sync_config, license_manager):
+    def __init__(self, store, cloud_client, edge_config, sync_config, license_manager, camera_manager=None):
         self.store = store
         self.cloud_client = cloud_client
         self.edge_config = edge_config
         self.sync_config = sync_config
         self.license_manager = license_manager
+        self.camera_manager = camera_manager
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
@@ -59,6 +60,32 @@ class EdgeSyncWorker:
             delay = max(2.0, float(getattr(self.sync_config, "interval_seconds", 15.0)))
             self._stop.wait(delay)
 
+    def _camera_inventory(self) -> list[dict[str, Any]]:
+        if self.camera_manager is None:
+            return []
+        items = []
+        try:
+            cameras = self.camera_manager.list_cameras()
+        except Exception:
+            return items
+        for camera in cameras[:256]:
+            try:
+                status = self.camera_manager.get_camera_status(camera.camera_id)
+            except Exception:
+                status = None
+            role = getattr(camera.camera_role, "value", camera.camera_role)
+            state = getattr(status.state, "value", status.state) if status else "UNKNOWN"
+            items.append({
+                "camera_id": str(camera.camera_id)[:128],
+                "name": str(camera.name)[:128],
+                "source_type": str(camera.source_type)[:32],
+                "camera_role": str(role)[:32],
+                "enabled": bool(camera.enabled),
+                "online": bool(status and status.online),
+                "state": str(state)[:32],
+            })
+        return items
+
     def run_once(self) -> SyncRunResult:
         with self._lock:
             if not self.cloud_client.enabled():
@@ -72,6 +99,7 @@ class EdgeSyncWorker:
                     "state": "online",
                     "sync_worker_running": bool(self._thread and self._thread.is_alive()),
                     "reported_at": self.store.now(),
+                    "cameras": self._camera_inventory(),
                 })
             except Exception as exc:
                 heartbeat_error = str(exc)
