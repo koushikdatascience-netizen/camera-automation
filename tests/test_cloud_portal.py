@@ -111,7 +111,7 @@ def test_multi_shop_settings_and_edge_connection(tmp_path, monkeypatch):
     shop_device_token = shop_device.json()["api_token"]
     edge_roster = client.get("/edge/v1/workers", headers={"Authorization": f"Bearer {shop_device_token}"})
     assert edge_roster.status_code == 200 and edge_roster.json()["items"][0]["employee_code"] == "EMP-001"
-    frame = b"\\xff\\xd8test-jpeg\\xff\\xd9"
+    frame = bytes([255, 216]) + b"test-jpeg" + bytes([255, 217])
     frame_upload = client.post(
         "/edge/v1/feeds/entrance/frame",
         content=frame,
