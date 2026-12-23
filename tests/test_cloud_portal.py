@@ -38,6 +38,8 @@ def test_multi_shop_settings_and_edge_connection(tmp_path, monkeypatch):
         "temporary_password": "shop-admin-password-123",
     })
     assert created.status_code == 200
+    added_shop = client.post("/admin/tenants/tenant-a/sites", json={"site_id": "site-2", "name": "Shop Two"})
+    assert added_shop.status_code == 200
 
     device = client.post("/admin/tenants/tenant-a/sites/site-1/devices", json={"edge_id": "edge-1"})
     assert device.status_code == 200
@@ -74,6 +76,7 @@ def test_multi_shop_settings_and_edge_connection(tmp_path, monkeypatch):
     })
     assert shop_login.status_code == 200
     assert client.get("/portal/v1/tenants/tenant-b/summary").status_code == 403
+    assert client.post("/admin/tenants/tenant-a/sites", json={"site_id": "site-3", "name": "Shop Three"}).status_code == 403
     assert client.post("/admin/tenants", json={
         "name": "Other", "tenant_id": "tenant-b", "shop_name": "Shop Two",
         "site_id": "site-2", "admin_email": "other@example.test",
