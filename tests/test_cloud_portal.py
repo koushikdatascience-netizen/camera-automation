@@ -60,9 +60,22 @@ def test_multi_shop_settings_and_edge_connection(tmp_path, monkeypatch):
     }
     assert client.post("/edge/v1/events", json=envelope, headers=headers).status_code == 200
     assert client.post("/edge/v1/heartbeat", json={
-        "tenant_id": "tenant-a", "site_id": "site-1", "edge_id": "edge-1", "status": {"state": "ok"}
+        "tenant_id": "tenant-a", "site_id": "site-1", "edge_id": "edge-1",
+        "status": {
+            "state": "ok",
+            "cameras": [{
+                "camera_id": "entrance-01", "name": "Main Entrance",
+                "source_type": "rtsp", "camera_role": "ENTRANCE_EXIT",
+                "enabled": True, "online": True, "state": "ONLINE"
+            }]
+        }
     }, headers=headers).status_code == 200
     device_rows = client.get("/admin/tenants/tenant-a/devices").json()["items"]
+    camera_rows = client.get("/portal/v1/tenants/tenant-a/cameras")
+    assert camera_rows.status_code == 200
+    assert camera_rows.json()["items"][0]["camera_id"] == "entrance-01"
+    assert camera_rows.json()["items"][0]["edge_id"] == "edge-1"
+    assert "rtsp_url" not in camera_rows.json()["items"][0]
     assert device_rows[0]["last_seen_at"] is not None
     assert client.get("/portal/v1/tenants/tenant-a/summary").json()["events"]["ATTENDANCE_ENTRY"] == 1
 
@@ -171,7 +184,10 @@ def test_settings_page_and_health(tmp_path, monkeypatch):
     assert client.get("/portal/workers").status_code == 200
     assert client.get("/portal/alerts").status_code == 200
     assert client.get("/portal/live").status_code == 200
+    assert client.get("/portal/cameras").status_code == 401
     client.post("/auth/login", json={"email": "owner@example.test", "password": "correct-horse-battery-staple"})
     assert client.get("/portal/dashboard").status_code == 200
+    assert client.get("/portal/cameras").status_code == 200
+    assert "All shop cameras" in client.get("/portal/cameras").text
     assert "Latest events" not in page.text
     assert client.get("/portal").status_code == 200
