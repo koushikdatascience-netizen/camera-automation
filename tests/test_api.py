@@ -74,3 +74,11 @@ def test_edge_cloud_connection_rejects_remote_http(tmp_path, monkeypatch):
   "site_id": "shop_a"
  })
  assert response.status_code == 400
+
+
+def test_face_service_does_not_load_insightface_by_default(monkeypatch):
+ monkeypatch.delenv("SNAPKEY_ENABLE_INSIGHTFACE", raising=False)
+ from camera_service.face_service import FaceService
+ service = FaceService(store=None)
+ assert service._app is None
+ assert service._cascade is not None
