@@ -1,36 +1,108 @@
 from fastapi.testclient import TestClient
 
 
-def test_cloud_portal_ingests_events_by_tenant(tmp_path, monkeypatch):
- monkeypatch.setenv('SNAPKEY_PORTAL_DB', str(tmp_path/'portal.db'))
- import importlib
- import cloud_portal.api as api
- importlib.reload(api)
- client=TestClient(api.app)
- envelope={'schema_version':'edge.event.v1','tenant_id':'tenant-a','site_id':'site-1','edge_id':'edge-1','event_id':'evt-1','event_type':'SECURITY_OBJECT_ALERT','event_time':'2026-08-28T09:00:00+00:00','store_id':'store-a','camera_id':'cam-1','payload':{'event_id':'evt-1','metadata':{'object_label':'scissors'}}}
- assert client.post('/edge/v1/events',json=envelope).status_code==200
- assert client.get('/portal/v1/tenants/tenant-a/summary').json()['events']['SECURITY_OBJECT_ALERT']==1
- items=client.get('/portal/v1/tenants/tenant-a/events',params={'site_id':'site-1'}).json()['items']
- assert items[0]['tenant_id']=='tenant-a' and items[0]['payload']['payload']['metadata']['object_label']=='scissors'
+def _client(tmp_path, monkeypatch):
+    monkeypatch.setenv("SNAPKEY_PORTAL_DB", str(tmp_path / "portal.db"))
+    monkeypatch.setenv("SNAPKEY_PORTAL_SESSION_SECRET", "test-session-secret-that-is-long-enough")
+    monkeypatch.setenv("SNAPKEY_SUPERADMIN_EMAIL", "owner@example.test")
+    monkeypatch.setenv("SNAPKEY_SUPERADMIN_PASSWORD", "correct-horse-battery-staple")
+    monkeypatch.setenv("SNAPKEY_COOKIE_SECURE", "0")
+    import importlib
+    import cloud_portal.admin as admin
+    import cloud_portal.api as api
+    importlib.reload(admin)
+    importlib.reload(api)
+    return TestClient(api.app)
+
+
+def test_multi_shop_settings_and_edge_connection(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+
+    # Tenant data is never available without an authenticated account.
+    assert client.get("/portal/v1/tenants/tenant-a/summary").status_code == 401
+
+    login = client.post("/auth/login", json={
+        "email": "owner@example.test",
+        "password": "correct-horse-battery-staple",
+    })
+    assert login.status_code == 200
+    assert login.json()["user"]["role"] == "super_admin"
+
+    created = client.post("/admin/tenants", json={
+        "name": "Retail Group",
+        "tenant_id": "tenant-a",
+        "shop_name": "Shop One",
+        "site_id": "site-1",
+        "admin_email": "manager@example.test",
+        "temporary_password": "shop-admin-password-123",
+    })
+    assert created.status_code == 200
+
+    device = client.post("/admin/tenants/tenant-a/sites/site-1/devices", json={"edge_id": "edge-1"})
+    assert device.status_code == 200
+    token = device.json()["api_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    envelope = {
+        "schema_version": "edge.event.v1",
+        "tenant_id": "tenant-a",
+        "site_id": "site-1",
+        "edge_id": "edge-1",
+        "event_id": "evt-1",
+        "event_type": "ATTENDANCE_ENTRY",
+        "event_time": "2026-08-28T09:00:00+00:00",
+        "store_id": "store-a",
+        "camera_id": "cam-1",
+        "payload": {"event_id": "evt-1"},
+    }
+    assert client.post("/edge/v1/events", json=envelope, headers=headers).status_code == 200
+    assert client.post("/edge/v1/heartbeat", json={
+        "tenant_id": "tenant-a", "site_id": "site-1", "edge_id": "edge-1", "status": {"state": "ok"}
+    }, headers=headers).status_code == 200
+    assert client.get("/portal/v1/tenants/tenant-a/summary").json()["events"]["ATTENDANCE_ENTRY"] == 1
+
+    # A credential cannot write events for a different shop.
+    envelope["tenant_id"] = "tenant-b"
+    assert client.post("/edge/v1/events", json=envelope, headers=headers).status_code == 403
+
+    # Shop admin is confined to its own tenant and cannot create tenants.
+    client.post("/auth/logout")
+    shop_login = client.post("/auth/login", json={
+        "email": "manager@example.test",
+        "password": "shop-admin-password-123",
+    })
+    assert shop_login.status_code == 200
+    assert client.get("/portal/v1/tenants/tenant-b/summary").status_code == 403
+    assert client.post("/admin/tenants", json={
+        "name": "Other", "tenant_id": "tenant-b", "shop_name": "Shop Two",
+        "site_id": "site-2", "admin_email": "other@example.test",
+        "temporary_password": "another-password-123",
+    }).status_code == 403
+
+
 def test_cloud_portal_issues_signed_license(tmp_path, monkeypatch):
- monkeypatch.setenv('SNAPKEY_PORTAL_DB', str(tmp_path/'portal.db'))
- from camera_service.licensing import generate_license_keypair
- keys=generate_license_keypair()
- monkeypatch.setenv('SNAPKEY_LICENSE_PRIVATE_KEY', keys['private_key'])
- import importlib
- import cloud_portal.api as api
- importlib.reload(api)
- client=TestClient(api.app)
- response=client.post('/portal/v1/licenses/issue',json={'tenant_id':'tenant-a','site_id':'site-1','edge_id':'edge-1','machine_code':'ABC','max_cameras':3,'features':['tracking','cloud_sync'],'days':30,'grace_days':7})
- assert response.status_code==200
- data=response.json()
- assert data['license']['max_cameras']==3 and data['signature']
-def test_cloud_portal_dashboard_page_renders(tmp_path, monkeypatch):
- monkeypatch.setenv('SNAPKEY_PORTAL_DB', str(tmp_path/'portal.db'))
- import importlib
- import cloud_portal.api as api
- importlib.reload(api)
- client=TestClient(api.app)
- response=client.get('/portal')
- assert response.status_code==200
- assert 'SnapKey Vision AI' in response.text and 'Cloud command center' in response.text
+    client = _client(tmp_path, monkeypatch)
+    from camera_service.licensing import generate_license_keypair
+    keys = generate_license_keypair()
+    monkeypatch.setenv("SNAPKEY_LICENSE_PRIVATE_KEY", keys["private_key"])
+    client.post("/auth/login", json={
+        "email": "owner@example.test",
+        "password": "correct-horse-battery-staple",
+    })
+    response = client.post("/portal/v1/licenses/issue", json={
+        "tenant_id": "tenant-a", "site_id": "site-1", "edge_id": "edge-1",
+        "machine_code": "ABC", "max_cameras": 3,
+        "features": ["tracking", "cloud_sync"], "days": 30, "grace_days": 7,
+    })
+    assert response.status_code == 200
+    data = response.json()
+    assert data["license"]["max_cameras"] == 3 and data["signature"]
+
+
+def test_settings_page_and_health(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    assert client.get("/health").status_code == 200
+    page = client.get("/portal/settings")
+    assert page.status_code == 200
+    assert "SNAPKEY" in page.text and "Connect a Windows EXE" in page.text
+    assert client.get("/portal").status_code == 200
