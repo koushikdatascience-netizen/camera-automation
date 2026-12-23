@@ -513,6 +513,7 @@
             </div>
             <nav>
                 <a href="#" class="active" data-section="system">System Status</a>
+                <a href="#" data-section="cloud">Cloud Connection</a>
                 <a href="#" data-section="cameras">Cameras</a>
                 <a href="#" data-section="personnel">Personnel</a>
                 <a href="#" data-section="attendance">Attendance</a>
@@ -577,6 +578,49 @@
                     <h3>Machine Code</h3>
                     <p id="machine-code">Loading...</p>
                 </div>
+            </div>
+        </div>
+
+        <!-- Cloud Connection Section -->
+        <div id="cloud-section" class="main-content">
+            <div class="section-header">
+                <h2 class="section-title">Connect This PC to the Admin Cloud Portal</h2>
+            </div>
+            <div class="status-item" style="margin-bottom:18px">
+                <p>Each installed EXE is registered as one device under exactly one shop. Use the one-time device credential generated in the Admin Portal.</p>
+                <p id="cloud-connection-status" class="status-warning">Checking connection…</p>
+            </div>
+            <form id="cloud-connect-form" class="status-item" style="max-width:760px">
+                <div class="form-group">
+                    <label for="cloud-base-url">Admin Portal URL</label>
+                    <input id="cloud-base-url" class="form-control" type="url" placeholder="https://your-admin-portal.example" required>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="cloud-tenant-id">Tenant ID</label>
+                        <input id="cloud-tenant-id" class="form-control" required maxlength="64">
+                    </div>
+                    <div class="form-group">
+                        <label for="cloud-site-id">Shop ID</label>
+                        <input id="cloud-site-id" class="form-control" required maxlength="64">
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="cloud-edge-id">This PC's Device ID</label>
+                        <input id="cloud-edge-id" class="form-control" required maxlength="64">
+                    </div>
+                    <div class="form-group">
+                        <label for="cloud-api-token">One-time Device Credential</label>
+                        <input id="cloud-api-token" class="form-control" type="password" autocomplete="new-password" placeholder="Paste the credential shown once in Admin Portal" required>
+                    </div>
+                </div>
+                <button type="submit" class="btn btn-primary" id="cloud-connect-button">VERIFY AND CONNECT THIS PC</button>
+                <p id="cloud-connect-message" style="margin-top:12px" role="status"></p>
+            </form>
+            <div class="status-item" style="max-width:760px;margin-top:18px">
+                <strong>Important</strong>
+                <p>Each PC needs its own device credential. To connect another PC in the same shop, generate another device in the Admin Portal and repeat this setup there. Camera video and AI processing remain on this PC.</p>
             </div>
         </div>
 
@@ -1060,6 +1104,7 @@
         // DOM Elements
         const sections = {
             system: document.getElementById('system-section'),
+            cloud: document.getElementById('cloud-section'),
             cameras: document.getElementById('cameras-section'),
             personnel: document.getElementById('personnel-section'),
             attendance: document.getElementById('attendance-section'),
@@ -1095,6 +1140,9 @@
                 case 'system':
                     loadSystemStatus();
                     break;
+                case 'cloud':
+                    loadCloudConnection();
+                    break;
                 case 'cameras':
                     loadCameras();
                     break;
@@ -1115,6 +1163,64 @@
                     break;
             }
         }
+
+        // Cloud connection setup
+        async function loadCloudConnection() {
+            const status = document.getElementById('cloud-connection-status');
+            try {
+                const response = await fetch(`${API_BASE}/edge/connection`);
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.detail || 'Unable to load connection settings');
+                document.getElementById('cloud-base-url').value = data.base_url || '';
+                document.getElementById('cloud-tenant-id').value = data.tenant_id || '';
+                document.getElementById('cloud-site-id').value = data.site_id || '';
+                document.getElementById('cloud-edge-id').value = data.edge_id || '';
+                status.textContent = data.enabled
+                    ? `Connected · ${data.tenant_id} / ${data.site_id} · Device ${data.edge_id}`
+                    : 'Not connected yet. Enter the one-time device credential from Admin Portal.';
+                status.className = data.enabled ? 'status-ok' : 'status-warning';
+                if (data.api_token_configured) {
+                    document.getElementById('cloud-api-token').placeholder = 'A credential is already saved; enter a new one only to reconnect';
+                }
+            } catch (error) {
+                status.textContent = error.message;
+                status.className = 'status-error';
+            }
+        }
+
+        document.getElementById('cloud-connect-form').addEventListener('submit', async (event) => {
+            event.preventDefault();
+            const button = document.getElementById('cloud-connect-button');
+            const message = document.getElementById('cloud-connect-message');
+            button.disabled = true;
+            message.textContent = 'Verifying device credential…';
+            message.className = '';
+            try {
+                const response = await fetch(`${API_BASE}/edge/connect`, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({
+                        base_url: document.getElementById('cloud-base-url').value.trim(),
+                        tenant_id: document.getElementById('cloud-tenant-id').value.trim(),
+                        site_id: document.getElementById('cloud-site-id').value.trim(),
+                        edge_id: document.getElementById('cloud-edge-id').value.trim(),
+                        api_token: document.getElementById('cloud-api-token').value
+                    })
+                });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Unable to connect this PC');
+                document.getElementById('cloud-api-token').value = '';
+                message.textContent = data.message || 'Connected successfully.';
+                message.className = 'status-ok';
+                await loadCloudConnection();
+                await loadSystemStatus();
+            } catch (error) {
+                message.textContent = error.message;
+                message.className = 'status-error';
+            } finally {
+                button.disabled = false;
+            }
+        });
 
         // System Status
         async function loadSystemStatus() {
