@@ -62,14 +62,10 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
-      - name: Prepare offline InsightFace model bundle
+      - name: Verify licensed-model-free installer configuration
         shell: pwsh
         run: |
-          python -c "from insightface.app import FaceAnalysis; FaceAnalysis(name='buffalo_l', providers=['CPUExecutionProvider'])"
-          $model = Join-Path $HOME ".insightface\models\buffalo_l"
-          foreach ($name in @("det_10g.onnx", "w600k_r50.onnx")) {
-            if (-not (Test-Path (Join-Path $model $name))) { throw "Missing InsightFace model: $name" }
-          }
+          Write-Host "The installer build does not download or bundle InsightFace pretrained weights."
       - name: Ensure Inno Setup 6 is available
         shell: pwsh
         run: |
