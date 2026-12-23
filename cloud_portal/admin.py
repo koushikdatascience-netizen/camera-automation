@@ -336,11 +336,12 @@ def create_worker(tenant_id: str, body: WorkerCreate, site_id: str, user=Depends
     with _db() as conn:
         if not conn.execute("SELECT 1 FROM sites WHERE id=? AND tenant_id=?", (site_id, tenant_id)).fetchone():
             raise HTTPException(404, "Shop not found.")
-        if conn.execute("SELECT 1 FROM portal_workers WHERE tenant_id=? AND employee_code=?", (tenant_id, body.employee_code)).fetchone():
+        normalized_code = body.employee_code.strip().upper()
+        if conn.execute("SELECT 1 FROM portal_workers WHERE tenant_id=? AND employee_code=?", (tenant_id, normalized_code)).fetchone():
             raise HTTPException(409, "Employee code already exists for this tenant.")
         conn.execute(
             "INSERT INTO portal_workers(id,tenant_id,site_id,employee_code,full_name,role,active,created_at,updated_at) VALUES(?,?,?,?,?,?,1,?,?)",
-            (worker_id, tenant_id, site_id, body.employee_code, body.full_name.strip(), body.role, now, now)
+            (worker_id, tenant_id, site_id, normalized_code, body.full_name.strip(), body.role, now, now)
         )
         row = conn.execute("SELECT id,tenant_id,site_id,employee_code,full_name,role,active,created_at,updated_at FROM portal_workers WHERE id=?", (worker_id,)).fetchone()
     return dict(row)
@@ -348,7 +349,7 @@ def create_worker(tenant_id: str, body: WorkerCreate, site_id: str, user=Depends
 
 @router.patch("/admin/workers/{worker_id}")
 def update_worker(worker_id: str, body: WorkerPatch, user=Depends(current_user)):
-    changes = body.model_dump(exclude_unset=True)
+    changes = body.model_dump(exclude_unset=True, exclude_none=True)
     if not changes:
         raise HTTPException(400, "No worker changes supplied.")
     with _db() as conn:
@@ -390,7 +391,7 @@ button{border:0;border-radius:8px;padding:11px 16px;background:var(--blue);color
 <div class="card"><h2>Add worker</h2><div class="grid">
 <div><label>Employee code</label><input id="code" maxlength="64" placeholder="EMP-001"></div><div><label>Full name</label><input id="name" maxlength="128" placeholder="Worker full name"></div>
 <div><label>Role</label><select id="role"><option value="WORKER">Worker</option><option value="MANAGER">Manager</option><option value="OWNER">Owner</option></select></div></div>
-<p style="margin-top:14px"><button onclick="addWorker()">Add worker</button></p><p id="notice" class="notice hidden"></p></div>
+<p style="margin-top:14px"><button onclick="addWorker()">Add worker</button></p><p id="notice" class="notice hidden"></p><p id="worker-error" class="muted"></p></div>
 <div class="card"><div class="row"><h2>Worker roster</h2><button class="secondary" onclick="loadWorkers()">Refresh</button></div><div id="workers" class="muted">Select a shop to view its workers.</div></div>
 </section></main>
 <script>
@@ -433,7 +434,7 @@ table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:12px;bor
 .notice{padding:12px;border-radius:9px;background:#eff6ff;color:#1e40af;font-size:13px}.hidden{display:none}
 @media(max-width:680px){.grid{grid-template-columns:1fr}.shell{padding:18px 14px}}
 </style></head><body>
-<header><div class="shell top"><div><div class="brand">SNAPKEY <span>VISION AI</span></div><div class="muted">Multi-shop control centre</div></div><div class="row"><a href="/portal/dashboard">Activity dashboard</a><button id="logout" class="secondary hidden" onclick="logout()">Sign out</button></div></div></header>
+<header><div class="shell top"><div><div class="brand">SNAPKEY <span>VISION AI</span></div><div class="muted">Multi-shop control centre</div></div><div class="row"><a href="/portal/settings">Settings</a><a href="/portal/dashboard">Activity dashboard</a><button id="logout" class="secondary hidden" onclick="logout()">Sign out</button></div></div></header>
 <main class="shell">
 <section id="login" class="card"><h1>Sign in</h1><p class="muted">Use your platform or shop administrator account.</p><div class="grid" style="margin:18px 0">
 <div><label>Email</label><input id="email" type="email" autocomplete="username"></div><div><label>Password</label><input id="password" type="password" autocomplete="current-password"></div></div><button onclick="login()">Sign in</button><p id="login-error" class="muted"></p></section>
