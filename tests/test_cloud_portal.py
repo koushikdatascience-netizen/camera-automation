@@ -62,6 +62,8 @@ def test_multi_shop_settings_and_edge_connection(tmp_path, monkeypatch):
     assert client.post("/edge/v1/heartbeat", json={
         "tenant_id": "tenant-a", "site_id": "site-1", "edge_id": "edge-1", "status": {"state": "ok"}
     }, headers=headers).status_code == 200
+    device_rows = client.get("/admin/tenants/tenant-a/devices").json()["items"]
+    assert device_rows[0]["last_seen_at"] is not None
     assert client.get("/portal/v1/tenants/tenant-a/summary").json()["events"]["ATTENDANCE_ENTRY"] == 1
 
     # A credential cannot write events for a different shop.
@@ -82,6 +84,13 @@ def test_multi_shop_settings_and_edge_connection(tmp_path, monkeypatch):
         "site_id": "site-2", "admin_email": "other@example.test",
         "temporary_password": "another-password-123",
     }).status_code == 403
+    client.post("/auth/logout")
+    client.post("/auth/login", json={"email": "owner@example.test", "password": "correct-horse-battery-staple"})
+    credential_id = device.json()["credential_id"]
+    assert client.post(f"/admin/devices/{credential_id}/revoke").status_code == 200
+    assert client.post("/edge/v1/heartbeat", json={
+        "tenant_id": "tenant-a", "site_id": "site-1", "edge_id": "edge-1", "status": {"state": "ok"}
+    }, headers=headers).status_code == 401
 
 
 def test_cloud_portal_issues_signed_license(tmp_path, monkeypatch):
