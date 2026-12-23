@@ -1,0 +1,30 @@
+name: Multi-shop settings tests
+
+on:
+  push:
+    branches:
+      - feature/multi-shop-settings
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  portal-settings:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.11"
+      - name: Install focused portal test dependencies
+        run: python -m pip install "fastapi>=0.115" "pydantic>=2.8" "httpx>=0.27" "pytest>=8.0" "cryptography>=43.0"
+      - name: Compile changed Python modules
+        run: python -m compileall -q cloud_portal camera_service/sync_worker.py
+      - name: Run multi-shop portal tests
+        run: python -m pytest tests/test_cloud_portal.py -q
