@@ -184,10 +184,10 @@ git push origin main
 
 ## Multi-shop cloud settings (development)
 
-The cloud portal now provides a first-stage Settings page at `/portal/settings` with two roles:
+The cloud portal provides a first-stage Settings page at `/portal/settings` with two roles:
 
-- **Super Admin**: creates tenant/shop records, creates each shop administrator, provisions edge-device credentials, and views device heartbeat status across shops.
-- **Shop Admin**: signs in to a tenant-scoped account, selects one of that tenant's registered shops, and provisions/revokes devices only within that tenant. Tenant event and device queries are restricted to that tenant.
+- **Super Admin**: creates tenants and shops, creates shop administrators, provisions a separate device credential for each PC, and views device heartbeat status.
+- **Shop Admin**: manages devices and workers only within their own tenant.
 
 Configure these server environment variables before starting the portal:
 
@@ -198,16 +198,16 @@ $env:SNAPKEY_SUPERADMIN_PASSWORD = "USE_A_UNIQUE_LONG_PASSWORD"
 $env:SNAPKEY_COOKIE_SECURE = "1"
 ```
 
-Use `SNAPKEY_COOKIE_SECURE=1` behind HTTPS. For isolated local HTTP development only, set it to `0`. Do not commit production secrets to Git or put the portal session secret on a shop PC.
+Use `SNAPKEY_COOKIE_SECURE=1` behind HTTPS. For isolated local HTTP development only, set it to `0`. Never commit production secrets to Git or put the portal session secret on a shop PC.
 
-Start the portal using the existing command, then open:
+Open `https://YOUR-PORTAL-HOST/portal/settings`, create the tenant and shops, then generate one device credential for each Windows PC. The raw credential is shown once.
 
-```text
-https://YOUR-PORTAL-HOST/portal/settings
-```
+On each shop PC, open the SnapKey Vision AI setup page and select **Cloud Connection**. Enter the portal URL, tenant ID, shop ID, that PC's device ID, and its one-time credential. The EXE verifies the credential with the portal before saving the connection to the PC's local configuration. Remote cloud connections require HTTPS; plain HTTP is accepted only for localhost development. Never reuse one PC's device credential on another PC.
 
-Create a tenant/shop and its administrator. Then provision a unique edge device credential for that shop. The raw device token is displayed once; copy it directly into that shop's EXE configuration. The Settings page provides the matching `edge.edge_id`, `edge.tenant_id`, `edge.site_id`, `cloud_sync.base_url`, and `cloud_sync.api_token` values.
+Each PC continues to process its own cameras locally and keeps its SQLite event queue. The background sync worker sends device heartbeats and queued events. If internet access is interrupted, local camera processing and event queuing continue; synchronization retries when connectivity returns.
 
-The Windows EXE continues to process cameras locally and retains its existing SQLite event queue. The existing background sync worker now also sends a heartbeat at the configured sync interval. The Settings page marks a device online when its last heartbeat is within 90 seconds; otherwise it displays offline or waiting. The authenticated activity dashboard remains available at `/portal/dashboard`, with tenant-scoped event summaries and recent events. The Live Feeds page is available at `/portal/live`. Live preview is explicitly opt-in on each edge PC using `live_feed.enabled: true`; enabling event cloud sync alone does not transmit video. The edge relays one resized JPEG preview per second over HTTPS, and the cloud keeps only the latest frame in process memory (no cloud video recording or disk persistence). Stale frames are hidden after 12 seconds and uploads are rate-limited. This first relay is designed for a single cloud portal process; a multi-instance deployment needs a shared ephemeral frame cache before scaling out. The alert centre is available at `/portal/alerts`; it lists synced alert/incident event types, filters by shop and status, and supports acknowledgement without deleting the original event. Alert records are tenant-scoped, and duplicate event retries do not reset an acknowledged status. The worker directory is available at `/portal/workers`; it stores basic employee roster details (employee code, name, role, shop and active status), not biometric templates. The existing EXE sync worker downloads the assigned shop's roster and updates its local personnel records while preserving any locally enrolled face profiles.
+The authenticated activity dashboard is available at `/portal/dashboard`. The Live Feeds page is available at `/portal/live`. Live preview is explicitly opt-in per PC using `live_feed.enabled: true`; enabling event sync alone does not transmit video. The edge relays a resized JPEG preview at a limited rate, and the cloud keeps only the latest frame in process memory, not a recording. The first relay is designed for a single cloud portal process; a multi-instance deployment needs a shared ephemeral frame cache. Alerts are available at `/portal/alerts`; acknowledgement does not delete the original event or local evidence. The worker directory is available at `/portal/workers`; it stores basic employee roster details, not biometric templates. The EXE downloads its assigned shop's roster while preserving locally enrolled face profiles.
 
-**Important deployment notes:** use HTTPS, a unique high-entropy session secret, a unique password for the Super Admin, and a protected server database. Device credentials are stored as SHA-256 hashes and can be revoked. Tenant summary/event APIs require a signed-in account and enforce tenant scope. This is the first implementation stage; complete automated test execution and production security review before deploying it to shops.
+**Current scope note:** the portal currently centralizes shop/device status, events, worker rosters, alerts, and opt-in live previews. A unified camera inventory showing every camera grouped by PC and shop is the next implementation step; it is not yet complete.
+
+**Important deployment notes:** use HTTPS, a unique high-entropy session secret, a unique Super Admin password, and a protected server database. Device credentials are stored as SHA-256 hashes and can be revoked. Tenant summary/event APIs enforce tenant scope. Do not deploy to shops until automated tests, the Windows installer, and real camera acceptance tests pass.
