@@ -409,6 +409,17 @@ load();
 </script></body></html>"""
 
 
+@router.get("/edge/v1/workers")
+def edge_workers(authorization: str | None = Header(default=None)):
+    scope = authenticate_edge(authorization)
+    with _db() as conn:
+        rows = conn.execute(
+            "SELECT id,employee_code,full_name,role,active,updated_at FROM portal_workers WHERE tenant_id=? AND site_id=? ORDER BY full_name",
+            (scope["tenant_id"], scope["site_id"])
+        ).fetchall()
+    return {"items": [dict(row) for row in rows]}
+
+
 @router.get("/portal/settings", response_class=HTMLResponse)
 def settings_page():
     return HTMLResponse(SETTINGS_HTML)
