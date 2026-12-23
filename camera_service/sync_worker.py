@@ -12,6 +12,7 @@ class SyncRunResult:
     blocked: bool = False
     synced: int = 0
     failed: int = 0
+    workers_synced: int = 0
     message: str = ""
 
     def model_dump(self) -> dict[str, Any]:
@@ -20,6 +21,7 @@ class SyncRunResult:
             "blocked": self.blocked,
             "synced": self.synced,
             "failed": self.failed,
+            "workers_synced": self.workers_synced,
             "message": self.message,
         }
 
@@ -83,6 +85,14 @@ class EdgeSyncWorker:
                 self._remember(result, extra)
                 return result
 
+            workers_synced = 0
+            worker_sync_error = None
+            try:
+                workers = self.cloud_client.fetch_workers(self.edge_config)
+                workers_synced = self.store.sync_cloud_workers(workers)
+            except Exception as exc:
+                worker_sync_error = str(exc)
+
             synced = 0
             failed = 0
             for row in self.store.queued_events(getattr(self.sync_config, "batch_size", 50)):
@@ -95,7 +105,12 @@ class EdgeSyncWorker:
                     self.store.mark_event_failed(row["id"], str(exc))
                     failed += 1
 
-            result = SyncRunResult(enabled=True, synced=synced, failed=failed, message=("Heartbeat failed: " + heartbeat_error) if heartbeat_error else "")
+            messages = []
+            if heartbeat_error:
+                messages.append("Heartbeat failed: " + heartbeat_error)
+            if worker_sync_error:
+                messages.append("Worker roster sync failed: " + worker_sync_error)
+            result = SyncRunResult(enabled=True, synced=synced, failed=failed, workers_synced=workers_synced, message="; ".join(messages))
             self._remember(result)
             return result
 
