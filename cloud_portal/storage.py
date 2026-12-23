@@ -36,11 +36,17 @@ class PortalStore:
                 CREATE TABLE IF NOT EXISTS tenants(id TEXT PRIMARY KEY, name TEXT, created_at TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS sites(id TEXT NOT NULL, tenant_id TEXT NOT NULL, name TEXT, created_at TEXT NOT NULL, PRIMARY KEY(id, tenant_id));
                 CREATE TABLE IF NOT EXISTS edge_machines(id TEXT NOT NULL, tenant_id TEXT NOT NULL, site_id TEXT NOT NULL, last_seen_at TEXT NOT NULL, PRIMARY KEY(id, tenant_id, site_id));
-                CREATE TABLE IF NOT EXISTS edge_events(id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, site_id TEXT NOT NULL, edge_id TEXT NOT NULL, store_id TEXT, camera_id TEXT, event_type TEXT NOT NULL, event_time TEXT NOT NULL, received_at TEXT NOT NULL, payload_json TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS edge_events(id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, site_id TEXT NOT NULL, edge_id TEXT NOT NULL, store_id TEXT, camera_id TEXT, event_type TEXT NOT NULL, event_time TEXT NOT NULL, received_at TEXT NOT NULL, payload_json TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'OPEN', acknowledged_at TEXT);
                 CREATE INDEX IF NOT EXISTS idx_edge_events_tenant_time ON edge_events(tenant_id, site_id, event_time);
                 CREATE INDEX IF NOT EXISTS idx_edge_events_type ON edge_events(tenant_id, event_type, event_time);
                 """
             )
+
+    @staticmethod
+    def _ensure_column(conn, table: str, column: str, definition: str) -> None:
+        columns = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+        if column not in columns:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
 
     @staticmethod
     def now() -> str:
@@ -57,7 +63,7 @@ class PortalStore:
             conn.execute("INSERT OR IGNORE INTO sites(id,tenant_id,name,created_at) VALUES(?,?,?,?)", (site_id, tenant_id, site_id, now))
             conn.execute("INSERT OR REPLACE INTO edge_machines(id,tenant_id,site_id,last_seen_at) VALUES(?,?,?,?)", (edge_id, tenant_id, site_id, now))
             conn.execute(
-                "INSERT OR REPLACE INTO edge_events(id,tenant_id,site_id,edge_id,store_id,camera_id,event_type,event_time,received_at,payload_json) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                "INSERT OR IGNORE INTO edge_events(id,tenant_id,site_id,edge_id,store_id,camera_id,event_type,event_time,received_at,payload_json,status) VALUES(?,?,?,?,?,?,?,?,?,?,'OPEN')",
                 (
                     event_id,
                     tenant_id,
@@ -87,6 +93,36 @@ class PortalStore:
         with self._conn() as conn:
             rows = conn.execute(query, args).fetchall()
             return [dict(row) | {"payload": json.loads(row["payload_json"])} for row in rows]
+
+    def list_alerts(self, tenant_id: str, site_id: str | None = None, status: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
+        query = """SELECT * FROM edge_events WHERE tenant_id=? AND (
+            UPPER(event_type) LIKE '%ALERT%' OR UPPER(event_type) LIKE '%INCIDENT%'
+            OR UPPER(event_type) LIKE '%UNKNOWN%' OR UPPER(event_type) LIKE '%SECURITY%'
+            OR UPPER(event_type) LIKE '%CASH%'
+        )"""
+        args: list[Any] = [tenant_id]
+        if site_id:
+            query += " AND site_id=?"
+            args.append(site_id)
+        if status:
+            query += " AND status=?"
+            args.append(status.upper())
+        query += " ORDER BY event_time DESC LIMIT ?"
+        args.append(max(1, min(500, int(limit))))
+        with self._conn() as conn:
+            rows = conn.execute(query, args).fetchall()
+            return [dict(row) | {"payload": json.loads(row["payload_json"])} for row in rows]
+
+    def acknowledge_alert(self, tenant_id: str, alert_id: str) -> dict[str, Any] | None:
+        with self._lock, self._conn() as conn:
+            cur = conn.execute(
+                "UPDATE edge_events SET status='ACKNOWLEDGED', acknowledged_at=? WHERE id=? AND tenant_id=? AND (UPPER(event_type) LIKE '%ALERT%' OR UPPER(event_type) LIKE '%INCIDENT%' OR UPPER(event_type) LIKE '%UNKNOWN%' OR UPPER(event_type) LIKE '%SECURITY%' OR UPPER(event_type) LIKE '%CASH%')",
+                (self.now(), alert_id, tenant_id)
+            )
+            if cur.rowcount == 0:
+                return None
+            row = conn.execute("SELECT * FROM edge_events WHERE id=? AND tenant_id=?", (alert_id, tenant_id)).fetchone()
+            return dict(row) | {"payload": json.loads(row["payload_json"])}
 
     def tenant_summary(self, tenant_id: str) -> dict[str, Any]:
         with self._conn() as conn:
