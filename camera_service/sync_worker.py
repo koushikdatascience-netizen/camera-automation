@@ -60,14 +60,14 @@ class EdgeSyncWorker:
             delay = max(2.0, float(getattr(self.sync_config, "interval_seconds", 15.0)))
             self._stop.wait(delay)
 
-    def _camera_inventory(self) -> list[dict[str, Any]]:
+    def _camera_inventory(self) -> list[dict[str, Any]] | None:
         if self.camera_manager is None:
-            return []
+            return None
         items = []
         try:
             cameras = self.camera_manager.list_cameras()
         except Exception:
-            return items
+            return None
         for camera in cameras[:256]:
             try:
                 status = self.camera_manager.get_camera_status(camera.camera_id)
