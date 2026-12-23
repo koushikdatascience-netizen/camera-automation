@@ -10,6 +10,38 @@ from pydantic import BaseModel, Field
 
 from camera_service.licensing import sign_license_payload
 from cloud_portal.storage import PortalStore
+from cloud_portal.admin import router as admin_router, current_user, authenticate_edge
+
+
+store = PortalStore(os.getenv("SNAPKEY_PORTAL_DB", "data/cloud_portal.db"))
+app = FastAPI(title="SnapKey Vision AI Portal")\napp.include_router(admin_router)
+
+
+class LicenseIssueRequest(BaseModel):
+    tenant_id: str
+    site_id: str
+    edge_id: str
+    machine_code: str
+    plan: str = "professional"
+    max_cameras: int = 7
+    features: list[str] = Field(default_factory=lambda: ["tracking", "attendance", "face_recognition", "unknown_detection", "shoplifting", "object_security", "cloud_sync", "alerts", "evidence_clips"])
+    days: int = 30
+    grace_days: int = 7
+
+
+rom __future__ import annotations
+
+import os
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi.responses import HTMLResponse
+from pydantic import BaseModel, Field
+
+from camera_service.licensing import sign_license_payload
+from cloud_portal.storage import PortalStore
+from cloud_portal.admin import router as admin_router, current_user, authenticate_edge
 
 
 store = PortalStore(os.getenv("SNAPKEY_PORTAL_DB", "data/cloud_portal.db"))
@@ -204,7 +236,7 @@ def tenant_events(tenant_id: str, site_id: str | None = None, event_type: str | 
 
 
 @app.post("/portal/v1/licenses/issue")
-def issue_license(request: LicenseIssueRequest):
+def issue_license(request: LicenseIssueRequest, user=Depends(current_user)):\n    if user["role"] != "super_admin":\n        raise HTTPException(403, "Super Admin access required.")
     private_key = os.getenv("SNAPKEY_LICENSE_PRIVATE_KEY", "").strip()
     if not private_key:
         raise HTTPException(500, "SNAPKEY_LICENSE_PRIVATE_KEY is required to issue licenses")
