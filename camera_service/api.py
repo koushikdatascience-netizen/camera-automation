@@ -14,6 +14,7 @@ from camera_service.alert_dispatcher import AlertDispatcher
 from camera_service.cloud_client import CloudSyncClient
 from camera_service.licensing import LicenseManager
 from camera_service.sync_worker import EdgeSyncWorker
+from camera_service.live_feed_worker import LiveFeedWorker
 from camera_service.object_security.detector import ObjectSecurityDetector
 from camera_service.object_security.model_registry import ObjectSecurityModelRegistry
 from camera_service.object_security.alerts import ObjectSecurityAlerter
@@ -42,6 +43,7 @@ cloud_client=CloudSyncClient(config.cloud_sync)
 alert_dispatcher=AlertDispatcher(config.alerts)
 license_manager=LicenseManager(config.edge)
 sync_worker=EdgeSyncWorker(store,cloud_client,config.edge,config.cloud_sync,license_manager)
+live_feed_worker=LiveFeedWorker(camera_manager,cloud_client,config.edge,fps=1.0)
 
 def _seed_packaged_object_security_model():
     if not getattr(sys, "frozen", False):
@@ -86,11 +88,11 @@ supervisor=CameraSupervisor(config,store,face_service,attendance_engine)
 
 @asynccontextmanager
 async def lifespan(app:FastAPI):
-    supervisor.start(); sync_worker.start()
+    supervisor.start(); sync_worker.start(); live_feed_worker.start()
     try:
         yield
     finally:
-        sync_worker.shutdown(); supervisor.shutdown()
+        live_feed_worker.shutdown(); sync_worker.shutdown(); supervisor.shutdown()
 app=FastAPI(title='SnapKey Vision AI',lifespan=lifespan)
 
 def get_store(): return store
