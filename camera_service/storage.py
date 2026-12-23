@@ -68,6 +68,34 @@ class SQLiteStore:
         allowed['updated_at']=self.now(); sql="UPDATE personnel SET "+','.join(f"{k}=?" for k in allowed)+" WHERE id=?"
         with self._lock,self._conn() as c: c.execute(sql,tuple(allowed.values())+(pid,))
         return self.get_person(pid)
+    def sync_cloud_workers(self, workers: list[dict]) -> int:
+        """Upsert cloud roster metadata while preserving locally enrolled face profiles."""
+        synced = 0
+        with self._lock, self._conn() as c:
+            for worker in workers:
+                employee_code = str(worker.get("employee_code") or "").strip().upper()
+                full_name = str(worker.get("full_name") or "").strip()
+                role = str(worker.get("role") or "WORKER").upper()
+                if not employee_code or not full_name or role not in {"OWNER", "MANAGER", "WORKER"}:
+                    continue
+                active = int(bool(worker.get("active", True)))
+                updated_at = str(worker.get("updated_at") or self.now())
+                existing = c.execute("SELECT id FROM personnel WHERE employee_code=?", (employee_code,)).fetchone()
+                if existing:
+                    c.execute(
+                        "UPDATE personnel SET full_name=?,role=?,active=?,updated_at=? WHERE id=?",
+                        (full_name, role, active, updated_at, existing["id"])
+                    )
+                else:
+                    person_id = str(worker.get("id") or uuid.uuid4())
+                    now = self.now()
+                    c.execute(
+                        "INSERT INTO personnel(id,employee_code,full_name,role,phone,email,active,created_at,updated_at) VALUES(?,?,?,?,NULL,NULL,?,?,?)",
+                        (person_id, employee_code, full_name, role, active, now, updated_at)
+                    )
+                synced += 1
+        return synced
+
     def add_face(self,pid,embedding:list[float],quality:float,image_path=None):
         fid=str(uuid.uuid4())
         with self._lock,self._conn() as c:
