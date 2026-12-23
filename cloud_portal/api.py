@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException
-from fastapi.responses import RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 from camera_service.licensing import sign_license_payload
@@ -38,6 +38,34 @@ def health():
 @app.get("/portal", include_in_schema=False)
 def portal_home():
     return RedirectResponse("/portal/settings")
+
+
+@app.get("/portal/dashboard", response_class=HTMLResponse)
+def portal_dashboard(user=Depends(current_user)):
+    return HTMLResponse("""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SnapKey Dashboard</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f7fb;color:#17243a;font:15px Inter,Segoe UI,Arial,sans-serif}
+header{background:#fff;border-bottom:1px solid #e2e8f0;padding:18px 24px;display:flex;justify-content:space-between;align-items:center}
+main{max-width:1180px;margin:28px auto;padding:0 18px}.muted{color:#718096;font-size:13px}
+.controls,.metrics,.content{display:grid;gap:14px}.controls{grid-template-columns:1fr 1fr auto;background:white;padding:18px;border:1px solid #e2e8f0;border-radius:12px}
+input,button{height:40px;border:1px solid #cbd5e1;border-radius:8px;padding:0 12px;font:inherit}button{background:#2563eb;color:white;border:0;font-weight:700;cursor:pointer}
+.metrics{grid-template-columns:repeat(4,1fr);margin:18px 0}.metric,.panel{background:white;border:1px solid #e2e8f0;border-radius:12px;padding:18px}
+.metric span{font-size:12px;color:#718096}.metric strong{display:block;font-size:26px;margin-top:8px}
+.content{grid-template-columns:1.4fr .6fr}.tablewrap{overflow:auto}table{width:100%;border-collapse:collapse;min-width:620px}th,td{text-align:left;padding:11px;border-bottom:1px solid #edf2f7;font-size:13px}th{font-size:11px;color:#718096}
+@media(max-width:760px){.controls,.metrics,.content{grid-template-columns:1fr}}
+</style></head><body>
+<header><div><b>SNAPKEY VISION AI</b><div class="muted">Cloud activity dashboard</div></div><a href="/portal/settings">Settings</a></header>
+<main><h1>Shop activity</h1><p class="muted">Camera analysis remains on the Windows device; this page shows events synced to the cloud.</p>
+<section class="controls"><input id="tenant" placeholder="Tenant ID"><input id="site" placeholder="Optional shop ID"><button onclick="loadData()">Refresh</button></section>
+<section class="metrics"><div class="metric"><span>Shops</span><strong id="sites">0</strong></div><div class="metric"><span>Connected devices</span><strong id="edges">0</strong></div><div class="metric"><span>Alerts / incidents</span><strong id="alerts">0</strong></div><div class="metric"><span>Attendance events</span><strong id="attendance">0</strong></div></section>
+<section class="content"><div class="panel"><h2>Latest events</h2><div class="tablewrap"><table><thead><tr><th>Time</th><th>Type</th><th>Shop</th><th>Camera</th></tr></thead><tbody id="events"><tr><td colspan="4">Loading…</td></tr></tbody></table></div></div><div class="panel"><h2>Event breakdown</h2><div id="mix" class="muted">Loading…</div></div></section><p id="error" class="muted"></p></main>
+<script>
+const $=id=>document.getElementById(id);
+async function api(url){const r=await fetch(url);const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.detail||'Unable to load data');return d}
+function esc(s){return String(s??'-').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+async function loadData(){try{$('error').textContent='';const me=await api('/auth/me');if(me.role!=='super_admin')$('tenant').value=me.tenant_id;const tenant=$('tenant').value.trim()||me.tenant_id;const site=$('site').value.trim();const summary=await api('/portal/v1/tenants/'+encodeURIComponent(tenant)+'/summary');const params=new URLSearchParams({limit:'50'});if(site)params.set('site_id',site);const events=await api('/portal/v1/tenants/'+encodeURIComponent(tenant)+'/events?'+params);const counts=summary.events||{};$('sites').textContent=summary.sites||0;$('edges').textContent=summary.edges||0;$('alerts').textContent=Object.entries(counts).filter(([k])=>k.includes('ALERT')||k.includes('INCIDENT')).reduce((n,[,v])=>n+v,0);$('attendance').textContent=(counts.ATTENDANCE_ENTRY||0)+(counts.ATTENDANCE_EXIT||0);$('mix').innerHTML=Object.keys(counts).length?Object.entries(counts).map(([k,v])=>'<p>'+esc(k)+': <b>'+v+'</b></p>').join(''):'No events yet';$('events').innerHTML=(events.items||[]).length?events.items.map(x=>'<tr><td>'+esc(x.event_time)+'</td><td>'+esc(x.event_type)+'</td><td>'+esc(x.site_id)+'</td><td>'+esc(x.camera_id)+'</td></tr>').join(''):'<tr><td colspan="4">No events found.</td></tr>'}catch(e){$('error').textContent=e.message}}
+loadData();
+</script></body></html>""")
 
 
 @app.post("/edge/v1/events")
