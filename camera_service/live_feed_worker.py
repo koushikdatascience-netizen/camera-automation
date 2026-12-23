@@ -11,10 +11,13 @@ import numpy as np
 class LiveFeedWorker:
     """Uploads one low-resolution preview frame per second over the existing outbound edge connection."""
 
-    def __init__(self, camera_manager, cloud_client, edge_config, fps: float = 1.0):
+    def __init__(self, camera_manager, cloud_client, edge_config, config=None):
         self.camera_manager = camera_manager
         self.cloud_client = cloud_client
         self.edge_config = edge_config
+        self.config = config
+        fps = getattr(config, "fps", 1.0)
+        self.enabled = bool(getattr(config, "enabled", False))
         self.interval = 1.0 / max(0.2, min(float(fps), 2.0))
         self._stop = threading.Event()
         self._monitor: threading.Thread | None = None
@@ -23,7 +26,7 @@ class LiveFeedWorker:
         self.last_errors: dict[str, str] = {}
 
     def start(self) -> None:
-        if not self.cloud_client.enabled() or (self._monitor and self._monitor.is_alive()):
+        if not self.enabled or not self.cloud_client.enabled() or (self._monitor and self._monitor.is_alive()):
             return
         self._stop.clear()
         self._monitor = threading.Thread(target=self._monitor_cameras, name="edge-live-feed-monitor", daemon=True)
