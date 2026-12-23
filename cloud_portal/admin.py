@@ -41,6 +41,13 @@ def _init_auth_tables():
           site_id TEXT NOT NULL, edge_id TEXT NOT NULL, created_at TEXT NOT NULL,
           revoked INTEGER NOT NULL DEFAULT 0, last_seen_at TEXT
         );
+        CREATE TABLE IF NOT EXISTS portal_workers(
+          id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, site_id TEXT NOT NULL,
+          employee_code TEXT NOT NULL, full_name TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'WORKER',
+          active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+          UNIQUE(tenant_id, employee_code)
+        );
+        CREATE INDEX IF NOT EXISTS idx_portal_workers_scope ON portal_workers(tenant_id,site_id,active);
         CREATE INDEX IF NOT EXISTS idx_edge_credentials_scope ON edge_credentials(tenant_id,site_id,edge_id);
         """)
         email = os.getenv("SNAPKEY_SUPERADMIN_EMAIL", "").strip().lower()
@@ -151,6 +158,18 @@ class SiteCreate(BaseModel):
 
 class DeviceCreate(BaseModel):
     edge_id: str = Field(min_length=2, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
+
+
+class WorkerCreate(BaseModel):
+    employee_code: str = Field(min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
+    full_name: str = Field(min_length=2, max_length=128)
+    role: str = Field(default="WORKER", pattern=r"^(OWNER|MANAGER|WORKER)$")
+
+
+class WorkerPatch(BaseModel):
+    full_name: str | None = Field(default=None, min_length=2, max_length=128)
+    role: str | None = Field(default=None, pattern=r"^(OWNER|MANAGER|WORKER)$")
+    active: bool | None = None
 
 
 @router.on_event("startup")
@@ -288,6 +307,62 @@ def revoke_device(credential_id: str, user=Depends(current_user)):
         if cur.rowcount == 0:
             raise HTTPException(404, "Device credential not found.")
     return {"ok": True}
+
+
+def _check_tenant_access(tenant_id: str, user: dict[str, Any]) -> None:
+    if user["role"] != "super_admin" and user["tenant_id"] != tenant_id:
+        raise HTTPException(403, "Tenant access denied.")
+
+
+@router.get("/admin/tenants/{tenant_id}/workers")
+def list_workers(tenant_id: str, site_id: str | None = None, user=Depends(current_user)):
+    _check_tenant_access(tenant_id, user)
+    query = "SELECT id,tenant_id,site_id,employee_code,full_name,role,active,created_at,updated_at FROM portal_workers WHERE tenant_id=?"
+    args: list[Any] = [tenant_id]
+    if site_id:
+        query += " AND site_id=?"
+        args.append(site_id)
+    query += " ORDER BY full_name"
+    with _db() as conn:
+        rows = conn.execute(query, args).fetchall()
+    return {"items": [dict(row) for row in rows]}
+
+
+@router.post("/admin/tenants/{tenant_id}/workers")
+def create_worker(tenant_id: str, body: WorkerCreate, site_id: str, user=Depends(current_user)):
+    _check_tenant_access(tenant_id, user)
+    now = _now()
+    worker_id = secrets.token_hex(16)
+    with _db() as conn:
+        if not conn.execute("SELECT 1 FROM sites WHERE id=? AND tenant_id=?", (site_id, tenant_id)).fetchone():
+            raise HTTPException(404, "Shop not found.")
+        if conn.execute("SELECT 1 FROM portal_workers WHERE tenant_id=? AND employee_code=?", (tenant_id, body.employee_code)).fetchone():
+            raise HTTPException(409, "Employee code already exists for this tenant.")
+        conn.execute(
+            "INSERT INTO portal_workers(id,tenant_id,site_id,employee_code,full_name,role,active,created_at,updated_at) VALUES(?,?,?,?,?,?,1,?,?)",
+            (worker_id, tenant_id, site_id, body.employee_code, body.full_name.strip(), body.role, now, now)
+        )
+        row = conn.execute("SELECT id,tenant_id,site_id,employee_code,full_name,role,active,created_at,updated_at FROM portal_workers WHERE id=?", (worker_id,)).fetchone()
+    return dict(row)
+
+
+@router.patch("/admin/workers/{worker_id}")
+def update_worker(worker_id: str, body: WorkerPatch, user=Depends(current_user)):
+    changes = body.model_dump(exclude_unset=True)
+    if not changes:
+        raise HTTPException(400, "No worker changes supplied.")
+    with _db() as conn:
+        row = conn.execute("SELECT tenant_id FROM portal_workers WHERE id=?", (worker_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "Worker not found.")
+        _check_tenant_access(row["tenant_id"], user)
+        changes["updated_at"] = _now()
+        conn.execute(
+            "UPDATE portal_workers SET " + ",".join(f"{key}=?" for key in changes) + " WHERE id=?",
+            tuple(int(value) if key == "active" else value for key, value in changes.items()) + (worker_id,)
+        )
+        updated = conn.execute("SELECT id,tenant_id,site_id,employee_code,full_name,role,active,created_at,updated_at FROM portal_workers WHERE id=?", (worker_id,)).fetchone()
+    return dict(updated)
 
 
 @router.get("/portal/settings", response_class=HTMLResponse)
