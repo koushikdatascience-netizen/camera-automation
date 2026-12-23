@@ -7,7 +7,7 @@ on:
         description: Publish verified installer to production auto-update registry
         required: true
         type: boolean
-        default: true
+        default: false
 
 permissions:
   contents: read
@@ -84,12 +84,12 @@ jobs:
         shell: pwsh
         run: |
           $short = $env:GITHUB_SHA.Substring(0, 12)
-          $source = "dist\installer\MadhushalaCameraAISetup.exe"
-          $versioned = "dist\installer\MadhushalaCameraAISetup-$short.exe"
+          $source = "dist\installer\SnapKeyVisionAISetup.exe"
+          $versioned = "dist\installer\SnapKeyVisionAISetup-$short.exe"
           Copy-Item $source $versioned
           $sha = (Get-FileHash $versioned -Algorithm SHA256).Hash.ToLower()
-          $sha | Set-Content "dist\installer\MadhushalaCameraAISetup-$short.sha256"
-          "Installer: MadhushalaCameraAISetup-$short.exe" >> $env:GITHUB_STEP_SUMMARY
+          $sha | Set-Content "dist\installer\SnapKeyVisionAISetup-$short.sha256"
+          "Installer: SnapKeyVisionAISetup-$short.exe" >> $env:GITHUB_STEP_SUMMARY
           "Version: 1.0.$env:GITHUB_RUN_NUMBER" >> $env:GITHUB_STEP_SUMMARY
           "Commit: $env:GITHUB_SHA" >> $env:GITHUB_STEP_SUMMARY
           "SHA256: $sha" >> $env:GITHUB_STEP_SUMMARY
@@ -98,8 +98,8 @@ jobs:
         with:
           name: camera-eye-windows-installer-${{ github.sha }}
           path: |
-            dist/installer/MadhushalaCameraAISetup-*.exe
-            dist/installer/MadhushalaCameraAISetup-*.sha256
+            dist/installer/SnapKeyVisionAISetup-*.exe
+            dist/installer/SnapKeyVisionAISetup-*.sha256
           if-no-files-found: error
           retention-days: 14
 
@@ -124,7 +124,7 @@ jobs:
         run: |
           set -euo pipefail
           : "${UPDATE_PUBLISH_KEY:?Missing CAMERA_UPDATE_PUBLISH_KEY}"
-          installer=$(find dist/installer -maxdepth 1 -name 'MadhushalaCameraAISetup-*.exe' -print -quit)
+          installer=$(find dist/installer -maxdepth 1 -name 'SnapKeyVisionAISetup-*.exe' -print -quit)
           [[ -n "$installer" ]]
           sha=$(sha256sum "$installer" | awk '{print $1}')
           version="1.0.${GITHUB_RUN_NUMBER}"
