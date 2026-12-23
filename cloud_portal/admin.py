@@ -1,0 +1,293 @@
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import sqlite3
+import time
+from datetime import datetime, timezone
+from typing import Any
+
+from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Response
+from fastapi.responses import HTMLResponse
+from pydantic import BaseModel, EmailStr, Field
+
+router = APIRouter()
+DB_PATH = os.getenv("SNAPKEY_PORTAL_DB", "data/cloud_portal.db")
+SESSION_SECRET = os.getenv("SNAPKEY_PORTAL_SESSION_SECRET", "").strip()
+
+
+def _db():
+    conn = sqlite3.connect(DB_PATH, timeout=30)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def _init_auth_tables():
+    os.makedirs(os.path.dirname(DB_PATH) or ".", exist_ok=True)
+    with _db() as conn:
+        conn.executescript("""
+        CREATE TABLE IF NOT EXISTS portal_users(
+          id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL,
+          role TEXT NOT NULL CHECK(role IN ('super_admin','shop_admin')),
+          tenant_id TEXT, active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS edge_credentials(
+          id TEXT PRIMARY KEY, token_hash TEXT UNIQUE NOT NULL, tenant_id TEXT NOT NULL,
+          site_id TEXT NOT NULL, edge_id TEXT NOT NULL, created_at TEXT NOT NULL,
+          revoked INTEGER NOT NULL DEFAULT 0, last_seen_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_edge_credentials_scope ON edge_credentials(tenant_id,site_id,edge_id);
+        """)
+        email = os.getenv("SNAPKEY_SUPERADMIN_EMAIL", "").strip().lower()
+        password = os.getenv("SNAPKEY_SUPERADMIN_PASSWORD", "")
+        if email and password:
+            existing = conn.execute("SELECT id FROM portal_users WHERE email=?", (email,)).fetchone()
+            if not existing:
+                conn.execute(
+                    "INSERT INTO portal_users VALUES(?,?,?,?,?,?,?)",
+                    (secrets.token_hex(16), email, _password_hash(password), "super_admin", None, 1, _now())
+                )
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _password_hash(password: str, salt: bytes | None = None) -> str:
+    salt = salt or secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 310000)
+    return base64.urlsafe_b64encode(salt + digest).decode()
+
+
+def _password_ok(password: str, encoded: str) -> bool:
+    try:
+        raw = base64.urlsafe_b64decode(encoded.encode())
+        return hmac.compare_digest(raw[16:], hashlib.pbkdf2_hmac("sha256", password.encode(), raw[:16], 310000))
+    except Exception:
+        return False
+
+
+def _session_token(user: dict[str, Any]) -> str:
+    if not SESSION_SECRET:
+        raise HTTPException(503, "Portal session secret is not configured.")
+    payload = base64.urlsafe_b64encode(json.dumps({
+        "sub": user["id"], "role": user["role"], "tenant_id": user["tenant_id"],
+        "exp": int(time.time()) + 8 * 60 * 60
+    }, separators=(",", ":")).encode()).decode().rstrip("=")
+    signature = hmac.new(SESSION_SECRET.encode(), payload.encode(), hashlib.sha256).hexdigest()
+    return payload + "." + signature
+
+
+def _decode_session(token: str | None) -> dict[str, Any]:
+    if not token or not SESSION_SECRET:
+        raise HTTPException(401, "Please sign in.")
+    try:
+        payload, signature = token.rsplit(".", 1)
+        expected = hmac.new(SESSION_SECRET.encode(), payload.encode(), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(signature, expected):
+            raise ValueError("signature")
+        data = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+        if int(data["exp"]) < int(time.time()):
+            raise ValueError("expired")
+        return data
+    except Exception:
+        raise HTTPException(401, "Session expired. Please sign in.")
+
+
+def current_user(session: str | None = Cookie(default=None, alias="snapkey_session")):
+    data = _decode_session(session)
+    with _db() as conn:
+        row = conn.execute("SELECT id,email,role,tenant_id,active FROM portal_users WHERE id=?", (data["sub"],)).fetchone()
+    if not row or not row["active"]:
+        raise HTTPException(401, "Account is inactive.")
+    return dict(row)
+
+
+def super_admin(user=Depends(current_user)):
+    if user["role"] != "super_admin":
+        raise HTTPException(403, "Super Admin access required.")
+    return user
+
+
+def authenticate_edge(authorization: str | None) -> dict[str, str]:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(401, "Missing edge bearer token.")
+    token = authorization[7:].strip()
+    digest = hashlib.sha256(token.encode()).hexdigest()
+    with _db() as conn:
+        row = conn.execute(
+            "SELECT tenant_id,site_id,edge_id FROM edge_credentials WHERE token_hash=? AND revoked=0",
+            (digest,)
+        ).fetchone()
+        if row:
+            conn.execute("UPDATE edge_credentials SET last_seen_at=? WHERE token_hash=?", (_now(), digest))
+            return dict(row)
+    # Backward-compatible single-token mode is permitted only when explicitly configured.
+    legacy = os.getenv("SNAPKEY_EDGE_API_TOKEN", "").strip()
+    if legacy and hmac.compare_digest(token, legacy):
+        return {}
+    raise HTTPException(401, "Invalid or revoked edge credential.")
+
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=1, max_length=256)
+
+
+class TenantCreate(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    tenant_id: str = Field(min_length=2, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
+    shop_name: str = Field(min_length=2, max_length=120)
+    site_id: str = Field(min_length=2, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
+    admin_email: EmailStr
+    temporary_password: str = Field(min_length=12, max_length=256)
+
+
+class DeviceCreate(BaseModel):
+    edge_id: str = Field(min_length=2, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
+
+
+@router.on_event("startup")
+def startup_auth():
+    _init_auth_tables()
+
+
+@router.post("/auth/login")
+def login(body: LoginRequest, response: Response):
+    with _db() as conn:
+        row = conn.execute("SELECT * FROM portal_users WHERE email=? AND active=1", (body.email.lower(),)).fetchone()
+    if not row or not _password_ok(body.password, row["password_hash"]):
+        raise HTTPException(401, "Email or password is incorrect.")
+    token = _session_token(dict(row))
+    response.set_cookie("snapkey_session", token, httponly=True, secure=True, samesite="lax", max_age=28800, path="/")
+    return {"ok": True, "user": {"email": row["email"], "role": row["role"], "tenant_id": row["tenant_id"]}}
+
+
+@router.post("/auth/logout")
+def logout(response: Response):
+    response.delete_cookie("snapkey_session", path="/")
+    return {"ok": True}
+
+
+@router.get("/auth/me")
+def who_am_i(user=Depends(current_user)):
+    return {"email": user["email"], "role": user["role"], "tenant_id": user["tenant_id"]}
+
+
+@router.get("/admin/tenants")
+def tenants(user=Depends(super_admin)):
+    with _db() as conn:
+        rows = conn.execute("SELECT id,name,created_at FROM tenants ORDER BY created_at DESC").fetchall()
+        sites = conn.execute("SELECT tenant_id,COUNT(*) AS count FROM sites GROUP BY tenant_id").fetchall()
+    counts = {r["tenant_id"]: r["count"] for r in sites}
+    return {"items": [dict(r) | {"site_count": counts.get(r["id"], 0)} for r in rows]}
+
+
+@router.post("/admin/tenants")
+def create_tenant(body: TenantCreate, user=Depends(super_admin)):
+    now = _now()
+    with _db() as conn:
+        if conn.execute("SELECT 1 FROM tenants WHERE id=?", (body.tenant_id,)).fetchone():
+            raise HTTPException(409, "Tenant ID already exists.")
+        if conn.execute("SELECT 1 FROM portal_users WHERE email=?", (body.admin_email.lower(),)).fetchone():
+            raise HTTPException(409, "Admin email already exists.")
+        conn.execute("INSERT INTO tenants(id,name,created_at) VALUES(?,?,?)", (body.tenant_id, body.name, now))
+        conn.execute("INSERT INTO sites(id,tenant_id,name,created_at) VALUES(?,?,?,?)", (body.site_id, body.tenant_id, body.shop_name, now))
+        conn.execute(
+            "INSERT INTO portal_users VALUES(?,?,?,?,?,?,?)",
+            (secrets.token_hex(16), body.admin_email.lower(), _password_hash(body.temporary_password), "shop_admin", body.tenant_id, 1, now)
+        )
+    return {"ok": True, "tenant_id": body.tenant_id, "site_id": body.site_id}
+
+
+@router.get("/admin/tenants/{tenant_id}/devices")
+def list_devices(tenant_id: str, user=Depends(current_user)):
+    if user["role"] != "super_admin" and user["tenant_id"] != tenant_id:
+        raise HTTPException(403, "Tenant access denied.")
+    with _db() as conn:
+        rows = conn.execute(
+            "SELECT id,site_id,edge_id,created_at,revoked,last_seen_at FROM edge_credentials WHERE tenant_id=? ORDER BY created_at DESC",
+            (tenant_id,)
+        ).fetchall()
+    return {"items": [dict(r) for r in rows]}
+
+
+@router.post("/admin/tenants/{tenant_id}/sites/{site_id}/devices")
+def provision_device(tenant_id: str, site_id: str, body: DeviceCreate, user=Depends(super_admin)):
+    token = secrets.token_urlsafe(36)
+    credential_id = secrets.token_hex(12)
+    with _db() as conn:
+        if not conn.execute("SELECT 1 FROM sites WHERE id=? AND tenant_id=?", (site_id, tenant_id)).fetchone():
+            raise HTTPException(404, "Shop not found.")
+        conn.execute(
+            "INSERT INTO edge_credentials(id,token_hash,tenant_id,site_id,edge_id,created_at) VALUES(?,?,?,?,?,?)",
+            (credential_id, hashlib.sha256(token.encode()).hexdigest(), tenant_id, site_id, body.edge_id, _now())
+        )
+    # The raw token is returned once only. Store it securely in the local EXE configuration.
+    return {"credential_id": credential_id, "edge_id": body.edge_id, "tenant_id": tenant_id, "site_id": site_id, "api_token": token}
+
+
+@router.post("/admin/devices/{credential_id}/revoke")
+def revoke_device(credential_id: str, user=Depends(super_admin)):
+    with _db() as conn:
+        cur = conn.execute("UPDATE edge_credentials SET revoked=1 WHERE id=?", (credential_id,))
+        if cur.rowcount == 0:
+            raise HTTPException(404, "Device credential not found.")
+    return {"ok": True}
+
+
+@router.get("/portal/settings", response_class=HTMLResponse)
+def settings_page():
+    return HTMLResponse(SETTINGS_HTML)
+
+
+SETTINGS_HTML = r"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SnapKey | Settings</title>
+<style>
+:root{font-family:Inter,Segoe UI,Arial,sans-serif;color:#17243a;background:#f4f7fb;--line:#e4eaf2;--muted:#718096;--blue:#2563eb}
+*{box-sizing:border-box}body{margin:0}.shell{max-width:1120px;margin:auto;padding:28px 20px}
+header{background:#fff;border-bottom:1px solid var(--line)}.top{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.brand{font-size:20px;font-weight:800}.brand span{color:var(--blue)}.muted{color:var(--muted);font-size:13px}
+main{padding-top:28px}.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:22px;margin:16px 0;box-shadow:0 8px 28px #18345b0a}
+h1{font-size:26px;margin:0 0 6px}h2{font-size:17px;margin:0 0 16px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+label{display:block;font-size:12px;font-weight:700;margin:0 0 6px;color:#526176}
+input{width:100%;height:42px;border:1px solid #cbd5e1;border-radius:8px;padding:0 11px;font:inherit}
+button{border:0;border-radius:8px;padding:11px 16px;background:var(--blue);color:white;font-weight:700;cursor:pointer}
+button.secondary{background:#edf2f8;color:#24344d}.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.status{display:inline-block;border-radius:30px;padding:6px 10px;background:#fff7e6;color:#9a6700;font-size:12px;font-weight:700}
+table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:12px;border-bottom:1px solid var(--line);font-size:13px}th{color:var(--muted);font-size:11px;text-transform:uppercase}
+.notice{padding:12px;border-radius:9px;background:#eff6ff;color:#1e40af;font-size:13px}.hidden{display:none}
+@media(max-width:680px){.grid{grid-template-columns:1fr}.shell{padding:18px 14px}}
+</style></head><body>
+<header><div class="shell top"><div><div class="brand">SNAPKEY <span>VISION AI</span></div><div class="muted">Multi-shop control centre</div></div><button id="logout" class="secondary hidden" onclick="logout()">Sign out</button></div></header>
+<main class="shell">
+<section id="login" class="card"><h1>Sign in</h1><p class="muted">Use your platform or shop administrator account.</p><div class="grid" style="margin:18px 0">
+<div><label>Email</label><input id="email" type="email" autocomplete="username"></div><div><label>Password</label><input id="password" type="password" autocomplete="current-password"></div></div><button onclick="login()">Sign in</button><p id="login-error" class="muted"></p></section>
+<section id="app" class="hidden"><h1>Settings & device connections</h1><p class="muted">Manage shop identity and securely connect the existing Windows edge application.</p>
+<div class="card"><div class="row"><div><h2>Account</h2><p id="account" class="muted"></p></div><span id="role" class="status"></span></div></div>
+<div id="create-shop" class="card hidden"><h2>Create a shop and its administrator</h2><div class="grid">
+<div><label>Business / tenant name</label><input id="tenant-name" placeholder="Example Retail Group"></div><div><label>Tenant ID</label><input id="tenant-id" placeholder="tenant_001"></div>
+<div><label>Shop name</label><input id="shop-name" placeholder="Main Street Shop"></div><div><label>Shop ID</label><input id="site-id" placeholder="shop_001"></div>
+<div><label>Shop admin email</label><input id="admin-email" type="email"></div><div><label>Temporary password (12+ characters)</label><input id="admin-password" type="password"></div>
+</div><p style="margin:14px 0"><button onclick="createShop()">Create shop</button></p></div>
+<div class="card"><h2>Shops</h2><div id="shops" class="muted">Loading…</div></div>
+<div class="card"><h2>Connect a Windows EXE</h2><p class="muted">Create a unique credential for one shop device. The token is shown once; paste it into that shop's local EXE cloud-sync configuration.</p>
+<div class="grid"><div><label>Tenant ID</label><input id="device-tenant" placeholder="tenant_001"></div><div><label>Shop ID</label><input id="device-site" placeholder="shop_001"></div><div><label>Device ID</label><input id="device-edge" placeholder="edge_shop_001"></div></div>
+<p style="margin:14px 0"><button onclick="provision()">Generate device credential</button></p><div id="credential" class="notice hidden"></div></div>
+</section></main>
+<script>
+async function api(url,opts={}){const r=await fetch(url,{...opts,headers:{'Content-Type':'application/json',...(opts.headers||{})}});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.detail||'Request failed');return d}
+async function login(){try{await api('/auth/login',{method:'POST',body:JSON.stringify({email:email.value,password:password.value})});await load()}catch(e){document.getElementById('login-error').textContent=e.message}}
+async function logout(){await api('/auth/logout',{method:'POST'});location.reload()}
+async function load(){try{const me=await api('/auth/me');document.getElementById('login').classList.add('hidden');document.getElementById('app').classList.remove('hidden');document.getElementById('logout').classList.remove('hidden');account.textContent=me.email;role.textContent=me.role==='super_admin'?'SUPER ADMIN':'SHOP ADMIN';if(me.role==='super_admin'){document.getElementById('create-shop').classList.remove('hidden');const t=await api('/admin/tenants');shops.innerHTML='<table><tr><th>Tenant</th><th>Name</th><th>Shops</th></tr>'+t.items.map(x=>'<tr><td>'+esc(x.id)+'</td><td>'+esc(x.name)+'</td><td>'+x.site_count+'</td></tr>').join('')+'</table>'}else{deviceTenant.value=me.tenant_id;shops.textContent='Your account is restricted to tenant '+me.tenant_id+'.'} }catch(e){document.getElementById('login').classList.remove('hidden')}}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+async function createShop(){try{await api('/admin/tenants',{method:'POST',body:JSON.stringify({name:tenantName.value,tenant_id:tenantId.value,shop_name:shopName.value,site_id:siteId.value,admin_email:adminEmail.value,temporary_password:adminPassword.value})});alert('Shop and administrator created.');await load()}catch(e){alert(e.message)}}
+async function provision(){try{const d=await api('/admin/tenants/'+encodeURIComponent(deviceTenant.value)+'/sites/'+encodeURIComponent(deviceSite.value)+'/devices',{method:'POST',body:JSON.stringify({edge_id:deviceEdge.value})});credential.classList.remove('hidden');credential.innerHTML='<b>Copy this token now. It will not be shown again.</b><p style="word-break:break-all">'+esc(d.api_token)+'</p><button onclick="navigator.clipboard.writeText('+JSON.stringify(d.api_token)+')">Copy token</button><p>Set cloud_sync.enabled=true, cloud_sync.base_url to this portal URL, and cloud_sync.api_token to this value in the EXE configuration.</p>'}catch(e){alert(e.message)}}
+load();
+</script></body></html>"""
