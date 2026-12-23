@@ -21,3 +21,21 @@ def test_stale_feed_is_not_returned_as_live_frame():
     cache.put("tenant-a", "shop-1", "edge-1", "entrance", frame)
     assert cache.list_feeds("tenant-a")[0]["online"] is False
     assert cache.get("tenant-a", "shop-1", "entrance") is None
+
+
+def test_live_feed_requires_explicit_config_opt_in():
+    from camera_service.config import AppConfig
+
+    assert AppConfig().live_feed.enabled is False
+
+
+def test_latest_feed_cache_rejects_excessive_frame_rate():
+    cache = LatestFeedCache(min_interval_seconds=0.4)
+    frame = bytes([255, 216]) + b"jpeg" + bytes([255, 217])
+    cache.put("tenant-a", "shop-1", "edge-1", "entrance", frame)
+    try:
+        cache.put("tenant-a", "shop-1", "edge-1", "entrance", frame)
+    except ValueError as exc:
+        assert "rate limit" in str(exc).lower()
+    else:
+        raise AssertionError("Expected server-side frame rate limit")
