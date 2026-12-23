@@ -16,7 +16,8 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
 router = APIRouter()
-def _db_path() -> str:\n    return os.getenv("SNAPKEY_PORTAL_DB", "data/cloud_portal.db")
+def _db_path() -> str:
+    return os.getenv("SNAPKEY_PORTAL_DB", "data/cloud_portal.db")
 SESSION_SECRET = os.getenv("SNAPKEY_PORTAL_SESSION_SECRET", "").strip()
 
 
@@ -294,7 +295,8 @@ table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:12px;bor
 <p style="margin:14px 0"><button onclick="provision()">Generate device credential</button></p><div id="credential" class="notice hidden"></div></div>
 </section></main>
 <script>
-const $=id=>document.getElementById(id);\nasync function api(url,opts={}){const r=await fetch(url,{...opts,headers:{'Content-Type':'application/json',...(opts.headers||{})}});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.detail||'Request failed');return d}
+const $=id=>document.getElementById(id);
+async function api(url,opts={}){const r=await fetch(url,{...opts,headers:{'Content-Type':'application/json',...(opts.headers||{})}});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.detail||'Request failed');return d}
 async function login(){try{await api('/auth/login',{method:'POST',body:JSON.stringify({email:$('email').value,password:$('password').value})});await load()}catch(e){$('login-error').textContent=e.message}}
 async function logout(){await api('/auth/logout',{method:'POST'});location.reload()}
 async function load(){try{const me=await api('/auth/me');document.getElementById('login').classList.add('hidden');document.getElementById('app').classList.remove('hidden');document.getElementById('logout').classList.remove('hidden');document.getElementById('account').textContent=me.email;document.getElementById('role').textContent=me.role==='super_admin'?'SUPER ADMIN':'SHOP ADMIN';if(me.role==='super_admin'){document.getElementById('create-shop').classList.remove('hidden');const t=await api('/admin/tenants');document.getElementById('shops').innerHTML='<table><tr><th>Tenant</th><th>Name</th><th>Shops</th></tr>'+t.items.map(x=>'<tr><td>'+esc(x.id)+'</td><td>'+esc(x.name)+'</td><td>'+x.site_count+'</td></tr>').join('')+'</table>'}else{document.getElementById('device-tenant').value=me.tenant_id;document.getElementById('shops').textContent='Your account is restricted to tenant '+me.tenant_id+'.';document.getElementById('create-shop').classList.add('hidden');document.getElementById('device-card').classList.add('hidden')} }catch(e){document.getElementById('login').classList.remove('hidden')}}
