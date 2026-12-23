@@ -31,7 +31,9 @@ hiddenimports = [
     "uvicorn.lifespan.on",
 ]
 
-for package_name in ("insightface", "onnxruntime", "ultralytics", "torch"):
+# InsightFace and its pretrained buffalo_l weights are intentionally excluded
+# until the required model licence is obtained.
+for package_name in ("ultralytics", "torch"):
     package_datas, package_binaries, package_hiddenimports = collect_all(package_name)
     datas += package_datas
     binaries += package_binaries
