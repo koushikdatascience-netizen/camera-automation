@@ -4,15 +4,17 @@ import os
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 from camera_service.licensing import sign_license_payload
 from cloud_portal.storage import PortalStore
+from cloud_portal.feed_store import LatestFeedCache
 from cloud_portal.admin import router as admin_router, current_user, authenticate_edge
 
 store = PortalStore(os.getenv("SNAPKEY_PORTAL_DB", "data/cloud_portal.db"))
+feed_cache = LatestFeedCache(stale_after_seconds=12.0)
 app = FastAPI(title="SnapKey Vision AI Portal")
 app.include_router(admin_router)
 
@@ -95,6 +97,39 @@ def tenant_events(tenant_id: str, site_id: str | None = None, event_type: str | 
     if user["role"] != "super_admin" and user["tenant_id"] != tenant_id:
         raise HTTPException(403, "Tenant access denied.")
     return {"items": store.list_events(tenant_id, site_id=site_id, event_type=event_type, limit=limit)}
+
+
+@app.post("/edge/v1/feeds/{camera_id}/frame")
+async def upload_live_frame(camera_id: str, request: Request, authorization: str | None = Header(default=None)):
+    scope = authenticate_edge(authorization)
+    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if content_type != "image/jpeg":
+        raise HTTPException(415, "Only JPEG frames are accepted.")
+    content_length = request.headers.get("content-length")
+    if content_length and int(content_length) > 1_500_000:
+        raise HTTPException(413, "Frame exceeds the 1.5 MB limit.")
+    frame = await request.body()
+    if not frame or len(frame) > 1_500_000 or not frame.startswith(b"\xff\xd8") or not frame.endswith(b"\xff\xd9"):
+        raise HTTPException(400, "Invalid or oversized JPEG frame.")
+    received_at = feed_cache.put(scope["tenant_id"], scope["site_id"], scope["edge_id"], camera_id, frame)
+    return {"ok": True, "camera_id": camera_id, "received_at": received_at}
+
+
+@app.get("/portal/v1/tenants/{tenant_id}/feeds")
+def tenant_live_feeds(tenant_id: str, user=Depends(current_user)):
+    if user["role"] != "super_admin" and user["tenant_id"] != tenant_id:
+        raise HTTPException(403, "Tenant access denied.")
+    return {"items": feed_cache.list_feeds(tenant_id)}
+
+
+@app.get("/portal/v1/tenants/{tenant_id}/feeds/{site_id}/{camera_id}/snapshot")
+def live_feed_snapshot(tenant_id: str, site_id: str, camera_id: str, user=Depends(current_user)):
+    if user["role"] != "super_admin" and user["tenant_id"] != tenant_id:
+        raise HTTPException(403, "Tenant access denied.")
+    frame = feed_cache.get(tenant_id, site_id, camera_id)
+    if not frame:
+        raise HTTPException(404, "No recent live frame is available.")
+    return Response(content=frame["frame"], media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
 @app.get("/portal/v1/tenants/{tenant_id}/alerts")
