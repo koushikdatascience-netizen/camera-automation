@@ -73,8 +73,8 @@ def _password_ok(password: str, encoded: str) -> bool:
 
 
 def _session_token(user: dict[str, Any]) -> str:
-    if not SESSION_SECRET:
-        raise HTTPException(503, "Portal session secret is not configured.")
+    if len(SESSION_SECRET) < 32:
+        raise HTTPException(503, "Configure SNAPKEY_PORTAL_SESSION_SECRET with at least 32 characters.")
     payload = base64.urlsafe_b64encode(json.dumps({
         "sub": user["id"], "role": user["role"], "tenant_id": user["tenant_id"],
         "exp": int(time.time()) + 8 * 60 * 60
@@ -84,7 +84,7 @@ def _session_token(user: dict[str, Any]) -> str:
 
 
 def _decode_session(token: str | None) -> dict[str, Any]:
-    if not token or not SESSION_SECRET:
+    if not token or len(SESSION_SECRET) < 32:
         raise HTTPException(401, "Please sign in.")
     try:
         payload, signature = token.rsplit(".", 1)
@@ -190,6 +190,8 @@ def create_tenant(body: TenantCreate, user=Depends(super_admin)):
     with _db() as conn:
         if conn.execute("SELECT 1 FROM tenants WHERE id=?", (body.tenant_id,)).fetchone():
             raise HTTPException(409, "Tenant ID already exists.")
+        if conn.execute("SELECT 1 FROM sites WHERE id=? AND tenant_id=?", (body.site_id, body.tenant_id)).fetchone():
+            raise HTTPException(409, "Shop ID already exists for this tenant.")
         if conn.execute("SELECT 1 FROM portal_users WHERE email=?", (body.admin_email.lower(),)).fetchone():
             raise HTTPException(409, "Admin email already exists.")
         conn.execute("INSERT INTO tenants(id,name,created_at) VALUES(?,?,?)", (body.tenant_id, body.name, now))
