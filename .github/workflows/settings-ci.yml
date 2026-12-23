@@ -25,6 +25,6 @@ jobs:
       - name: Install focused portal test dependencies
         run: python -m pip install "fastapi>=0.115" "pydantic>=2.8" "httpx>=0.27" "pytest>=8.0" "cryptography>=43.0" "PyYAML>=6.0"
       - name: Compile changed Python modules
-        run: python -m compileall -q cloud_portal camera_service/sync_worker.py
+        run: python -m compileall -q cloud_portal camera_service
       - name: Run multi-shop portal tests
         run: python -m pytest tests/test_cloud_portal.py tests/test_cloud_workers.py tests/test_cloud_alerts.py tests/test_live_feed.py -q
