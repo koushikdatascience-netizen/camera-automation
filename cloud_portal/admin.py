@@ -41,6 +41,14 @@ def _init_auth_tables():
           site_id TEXT NOT NULL, edge_id TEXT NOT NULL, created_at TEXT NOT NULL,
           revoked INTEGER NOT NULL DEFAULT 0, last_seen_at TEXT
         );
+        CREATE TABLE IF NOT EXISTS edge_cameras(
+          tenant_id TEXT NOT NULL, site_id TEXT NOT NULL, edge_id TEXT NOT NULL,
+          camera_id TEXT NOT NULL, name TEXT NOT NULL, source_type TEXT NOT NULL,
+          camera_role TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1,
+          online INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'UNKNOWN',
+          last_seen_at TEXT NOT NULL,
+          PRIMARY KEY(tenant_id,site_id,edge_id,camera_id)
+        );
         CREATE TABLE IF NOT EXISTS portal_workers(
           id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, site_id TEXT NOT NULL,
           employee_code TEXT NOT NULL, full_name TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'WORKER',
@@ -413,7 +421,7 @@ button{border:0;border-radius:8px;padding:10px 14px;background:var(--blue);color
 .row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.feed{padding:0;overflow:hidden}.feed-head{padding:14px 16px;display:flex;justify-content:space-between;gap:10px}.feed img{display:block;width:100%;aspect-ratio:16/9;object-fit:contain;background:#101827}.pill{font-size:12px;font-weight:700;color:#166534}.offline{color:#b45309}.hidden{display:none}
 @media(max-width:760px){.grid,.filters{grid-template-columns:1fr}}
 </style></head><body>
-<header><div><b>SNAPKEY VISION AI</b><div class="muted">Live camera previews</div></div><nav class="row"><a href="/portal/settings">Settings</a><a href="/portal/workers">Workers</a><a href="/portal/alerts">Alerts</a><a href="/portal/dashboard">Activity</a><button id="logout" class="secondary hidden" onclick="logout()">Sign out</button></nav></header>
+<header><div><b>SNAPKEY VISION AI</b><div class="muted">Live camera previews</div></div><nav class="row"><a href="/portal/settings">Settings</a><a href="/portal/cameras">Cameras</a><a href="/portal/workers">Workers</a><a href="/portal/alerts">Alerts</a><a href="/portal/dashboard">Activity</a><button id="logout" class="secondary hidden" onclick="logout()">Sign out</button></nav></header>
 <main><h1>Live Feeds</h1><p class="muted">Secure, low-bandwidth previews relayed outbound from each Windows EXE. The cloud keeps only the latest frame in memory; it does not record video.</p>
 <section id="login" class="card"><h2>Sign in</h2><div class="filters"><div><label>Email</label><input id="email" type="email" autocomplete="username"></div><div><label>Password</label><input id="password" type="password" autocomplete="current-password"></div></div><p style="margin-top:14px"><button onclick="login()">Sign in</button></p><p id="error" class="muted"></p></section>
 <section id="app" class="hidden"><div class="card"><div class="filters"><div><label>Tenant ID</label><input id="tenant" placeholder="tenant_001"></div><div><label>Shop</label><select id="site"><option value="">All shops</option></select></div><div><label>&nbsp;</label><button onclick="loadFeeds()">Refresh feeds</button></div></div><p id="feed-status" class="muted" style="margin-top:12px">Waiting for camera devices…</p></div><div id="feeds" class="grid"></div></section>
