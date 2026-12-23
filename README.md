@@ -52,6 +52,10 @@ dshow:USB Camera
 9. Go to **Attendance** to see presence and break/person events.
 10. Go to **Unknown Persons** or watch the top alert banner for unidentified-person incidents.
 
+## Face matching licensing status
+
+The Windows installer build intentionally excludes InsightFace and the pretrained `buffalo_l` model. Face matching and face enrollment therefore remain unavailable in that installer until a model with suitable rights for the intended use is approved. The app does not download pretrained InsightFace weights automatically. Do not set `SNAPKEY_ENABLE_INSIGHTFACE=1` unless the selected model and its use have been properly licensed. Camera connection, cloud sync, camera inventory, and object-security functions are separate from this face-matching restriction.
+
 ## Personnel And Face Enrollment
 
 Use a clear front-facing image with exactly one usable face.
