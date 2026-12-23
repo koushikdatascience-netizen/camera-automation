@@ -315,7 +315,7 @@ table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:12px;bor
 .notice{padding:12px;border-radius:9px;background:#eff6ff;color:#1e40af;font-size:13px}.hidden{display:none}
 @media(max-width:680px){.grid{grid-template-columns:1fr}.shell{padding:18px 14px}}
 </style></head><body>
-<header><div class="shell top"><div><div class="brand">SNAPKEY <span>VISION AI</span></div><div class="muted">Multi-shop control centre</div></div><button id="logout" class="secondary hidden" onclick="logout()">Sign out</button></div></header>
+<header><div class="shell top"><div><div class="brand">SNAPKEY <span>VISION AI</span></div><div class="muted">Multi-shop control centre</div></div><div class="row"><a href="/portal/dashboard">Activity dashboard</a><button id="logout" class="secondary hidden" onclick="logout()">Sign out</button></div></div></header>
 <main class="shell">
 <section id="login" class="card"><h1>Sign in</h1><p class="muted">Use your platform or shop administrator account.</p><div class="grid" style="margin:18px 0">
 <div><label>Email</label><input id="email" type="email" autocomplete="username"></div><div><label>Password</label><input id="password" type="password" autocomplete="current-password"></div></div><button onclick="login()">Sign in</button><p id="login-error" class="muted"></p></section>
