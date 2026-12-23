@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 import cv2, numpy as np
 from fastapi import FastAPI, HTTPException, UploadFile, File, Depends, Query, Form
-from camera_service.config import load_config
+from camera_service.config import EdgeConfig, CloudSyncConfig, load_config
 from camera_service.models import PersonnelCreate, PersonnelPatch
 from camera_service.storage import SQLiteStore
 from camera_service.face_service import FaceService
@@ -22,7 +22,7 @@ from camera_service.object_security.confirmation import TemporalConfirmation
 from camera_service.object_security.roi import apply_roi, map_box_from_offset
 from camera_service.object_security.tiling import suppress_duplicates, tiles_for_shape
 from typing import Optional
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 import json
 import os
 import shutil
@@ -31,6 +31,8 @@ import webbrowser
 import threading
 import time
 import socket
+import yaml
+from urllib.parse import urlsplit
 import sys
 from pathlib import Path
 
@@ -349,6 +351,95 @@ def ready():
         'camera_supervisor_running':supervisor.is_running(),
         'object_security_ready':bool(active_model and active_model.get("has_model")),
     }
+
+class EdgeCloudConnectRequest(BaseModel):
+    base_url: str = Field(min_length=8, max_length=2048)
+    api_token: str = Field(min_length=20, max_length=512)
+    edge_id: str = Field(min_length=2, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
+    tenant_id: str = Field(min_length=2, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
+    site_id: str = Field(min_length=2, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
+
+
+def _edge_config_path() -> Path:
+    configured = os.environ.get("CAMERA_AUTOMATION_CONFIG")
+    if configured:
+        return Path(configured)
+    if getattr(sys, "frozen", False):
+        home = Path(os.environ.get("CAMERA_AUTOMATION_HOME") or (Path(os.environ.get("PROGRAMDATA", r"C:\\ProgramData")) / "SnapKeyVisionAI"))
+        return home / "config.yaml"
+    return Path("config.yaml")
+
+
+def _save_runtime_config() -> None:
+    path = _edge_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(yaml.safe_dump(config.model_dump(), sort_keys=False), encoding="utf-8")
+    temporary.replace(path)
+
+
+@app.get('/api/v1/edge/connection')
+def edge_connection_settings():
+    return {
+        "edge_id": config.edge.edge_id,
+        "tenant_id": config.edge.tenant_id,
+        "site_id": config.edge.site_id,
+        "base_url": config.cloud_sync.base_url,
+        "enabled": cloud_client.enabled(),
+        "api_token_configured": bool(config.cloud_sync.api_token),
+    }
+
+
+@app.post('/api/v1/edge/connect')
+def connect_edge_to_cloud(body: EdgeCloudConnectRequest):
+    base_url = body.base_url.strip().rstrip("/")
+    parsed = urlsplit(base_url)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password:
+        raise HTTPException(400, "Enter a valid cloud portal URL.")
+    if parsed.scheme != "https" and parsed.hostname not in {"localhost", "127.0.0.1", "::1"}:
+        raise HTTPException(400, "Use HTTPS for remote cloud connections.")
+
+    candidate_edge = EdgeConfig(edge_id=body.edge_id, tenant_id=body.tenant_id, site_id=body.site_id)
+    candidate_sync = CloudSyncConfig(
+        enabled=True,
+        base_url=base_url,
+        api_token=body.api_token,
+        timeout_seconds=config.cloud_sync.timeout_seconds,
+        batch_size=config.cloud_sync.batch_size,
+        interval_seconds=config.cloud_sync.interval_seconds,
+    )
+    try:
+        CloudSyncClient(candidate_sync).heartbeat(candidate_edge, {
+            "state": "online",
+            "source": "local_setup",
+            "reported_at": datetime.now(timezone.utc).isoformat(),
+        })
+    except Exception:
+        raise HTTPException(400, "Connection failed. Check the portal URL, shop assignment, and device credential.")
+
+    previous_edge = config.edge.model_copy(deep=True)
+    previous_sync = config.cloud_sync.model_copy(deep=True)
+    config.edge.edge_id = candidate_edge.edge_id
+    config.edge.tenant_id = candidate_edge.tenant_id
+    config.edge.site_id = candidate_edge.site_id
+    config.cloud_sync.enabled = True
+    config.cloud_sync.base_url = candidate_sync.base_url
+    config.cloud_sync.api_token = candidate_sync.api_token
+    try:
+        _save_runtime_config()
+    except Exception:
+        config.edge = previous_edge
+        config.cloud_sync = previous_sync
+        raise HTTPException(500, "Cloud connection was verified, but the local settings could not be saved.")
+    return {
+        "ok": True,
+        "edge_id": config.edge.edge_id,
+        "tenant_id": config.edge.tenant_id,
+        "site_id": config.edge.site_id,
+        "base_url": config.cloud_sync.base_url,
+        "message": "This PC is now connected to its assigned shop.",
+    }
+
 
 @app.get('/api/v1/edge/status')
 def edge_status():
