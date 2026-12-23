@@ -187,7 +187,7 @@ git push origin main
 The cloud portal now provides a first-stage Settings page at `/portal/settings` with two roles:
 
 - **Super Admin**: creates tenant/shop records, creates each shop administrator, provisions edge-device credentials, and views device heartbeat status across shops.
-- **Shop Admin**: signs in to a tenant-scoped account. Tenant event and device queries are restricted to that tenant.
+- **Shop Admin**: signs in to a tenant-scoped account, selects one of that tenant's registered shops, and provisions/revokes devices only within that tenant. Tenant event and device queries are restricted to that tenant.
 
 Configure these server environment variables before starting the portal:
 
@@ -208,6 +208,6 @@ https://YOUR-PORTAL-HOST/portal/settings
 
 Create a tenant/shop and its administrator. Then provision a unique edge device credential for that shop. The raw device token is displayed once; copy it directly into that shop's EXE configuration. The Settings page provides the matching `edge.edge_id`, `edge.tenant_id`, `edge.site_id`, `cloud_sync.base_url`, and `cloud_sync.api_token` values.
 
-The Windows EXE continues to process cameras locally and retains its existing SQLite event queue. The existing background sync worker now also sends a heartbeat at the configured sync interval. The cloud dashboard marks a device online when its last heartbeat is within 90 seconds; otherwise it displays offline or waiting.
+The Windows EXE continues to process cameras locally and retains its existing SQLite event queue. The existing background sync worker now also sends a heartbeat at the configured sync interval. The Settings page marks a device online when its last heartbeat is within 90 seconds; otherwise it displays offline or waiting. The authenticated activity dashboard remains available at `/portal/dashboard`, with tenant-scoped event summaries and recent events.
 
 **Important deployment notes:** use HTTPS, a unique high-entropy session secret, a unique password for the Super Admin, and a protected server database. Device credentials are stored as SHA-256 hashes and can be revoked. Tenant summary/event APIs require a signed-in account and enforce tenant scope. This is the first implementation stage; complete automated test execution and production security review before deploying it to shops.
