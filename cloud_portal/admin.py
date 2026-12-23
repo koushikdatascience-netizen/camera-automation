@@ -365,6 +365,49 @@ def update_worker(worker_id: str, body: WorkerPatch, user=Depends(current_user))
     return dict(updated)
 
 
+@router.get("/portal/workers", response_class=HTMLResponse)
+def workers_page():
+    return HTMLResponse(WORKERS_HTML)
+
+
+WORKERS_HTML = r"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SnapKey | Workers</title>
+<style>
+:root{font-family:Inter,Segoe UI,Arial,sans-serif;color:#17243a;background:#f4f7fb;--line:#e4eaf2;--muted:#718096;--blue:#2563eb}
+*{box-sizing:border-box}body{margin:0}header{background:#fff;border-bottom:1px solid var(--line);padding:18px 24px;display:flex;justify-content:space-between;align-items:center;gap:12px}
+main{max-width:1100px;margin:28px auto;padding:0 18px}.muted{color:var(--muted);font-size:13px}.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:22px;margin:16px 0}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}label{display:block;font-size:12px;font-weight:700;margin:0 0 6px;color:#526176}
+input,select{width:100%;height:42px;border:1px solid #cbd5e1;border-radius:8px;padding:0 11px;font:inherit}
+button{border:0;border-radius:8px;padding:11px 16px;background:var(--blue);color:white;font-weight:700;cursor:pointer}.secondary{background:#edf2f8;color:#24344d}
+.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:12px;border-bottom:1px solid var(--line);font-size:13px}th{color:var(--muted);font-size:11px;text-transform:uppercase}
+.hidden{display:none}.notice{padding:12px;border-radius:9px;background:#eff6ff;color:#1e40af;font-size:13px}
+@media(max-width:680px){.grid{grid-template-columns:1fr}}
+</style></head><body>
+<header><div><b>SNAPKEY VISION AI</b><div class="muted">Worker directory</div></div><nav class="row"><a href="/portal/settings">Settings</a><a href="/portal/dashboard">Activity</a><button id="logout" class="secondary hidden" onclick="logout()">Sign out</button></nav></header>
+<main><h1>Workers</h1><p class="muted">Maintain the employee roster for each shop. Only basic worker details are stored in the cloud; biometric enrollment remains on the local device.</p>
+<section id="login" class="card"><h2>Sign in</h2><div class="grid"><div><label>Email</label><input id="email" type="email" autocomplete="username"></div><div><label>Password</label><input id="password" type="password" autocomplete="current-password"></div></div><p style="margin-top:14px"><button onclick="login()">Sign in</button></p><p id="error" class="muted"></p></section>
+<section id="app" class="hidden">
+<div class="card"><div class="grid"><div><label>Tenant ID</label><input id="tenant" placeholder="tenant_001" onchange="loadSites()"></div><div><label>Shop</label><select id="site" onchange="loadWorkers()"><option value="">Select a shop</option></select></div></div></div>
+<div class="card"><h2>Add worker</h2><div class="grid">
+<div><label>Employee code</label><input id="code" maxlength="64" placeholder="EMP-001"></div><div><label>Full name</label><input id="name" maxlength="128" placeholder="Worker full name"></div>
+<div><label>Role</label><select id="role"><option value="WORKER">Worker</option><option value="MANAGER">Manager</option><option value="OWNER">Owner</option></select></div></div>
+<p style="margin-top:14px"><button onclick="addWorker()">Add worker</button></p><p id="notice" class="notice hidden"></p></div>
+<div class="card"><div class="row"><h2>Worker roster</h2><button class="secondary" onclick="loadWorkers()">Refresh</button></div><div id="workers" class="muted">Select a shop to view its workers.</div></div>
+</section></main>
+<script>
+const $=id=>document.getElementById(id);
+async function api(url,opts={}){const r=await fetch(url,{...opts,headers:{'Content-Type':'application/json',...(opts.headers||{})}});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.detail||'Request failed');return d}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+async function login(){try{await api('/auth/login',{method:'POST',body:JSON.stringify({email:$('email').value,password:$('password').value})});await load()}catch(e){$('error').textContent=e.message}}
+async function logout(){await api('/auth/logout',{method:'POST'});location.reload()}
+async function load(){try{const me=await api('/auth/me');$('login').classList.add('hidden');$('app').classList.remove('hidden');$('logout').classList.remove('hidden');if(me.role!=='super_admin'){$('tenant').value=me.tenant_id;$('tenant').readOnly=true}await loadSites()}catch(e){$('login').classList.remove('hidden');$('error').textContent=e.message}}
+async function loadSites(){const tenant=$('tenant').value.trim();if(!tenant)return;try{const d=await api('/admin/tenants/'+encodeURIComponent(tenant)+'/sites');$('site').innerHTML='<option value="">Select a shop</option>'+d.items.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name)+' ('+esc(x.id)+')</option>').join('');await loadWorkers()}catch(e){$('workers').textContent=e.message}}
+async function loadWorkers(){const tenant=$('tenant').value.trim(),site=$('site').value;if(!tenant||!site){$('workers').textContent='Select a shop to view its workers.';return}try{const d=await api('/admin/tenants/'+encodeURIComponent(tenant)+'/workers?site_id='+encodeURIComponent(site));$('workers').innerHTML=d.items.length?'<table><tr><th>Employee code</th><th>Name</th><th>Role</th><th>Status</th><th>Action</th></tr>'+d.items.map(w=>'<tr><td>'+esc(w.employee_code)+'</td><td>'+esc(w.full_name)+'</td><td>'+esc(w.role)+'</td><td>'+(w.active?'Active':'Inactive')+'</td><td><button class="secondary" onclick="toggleWorker(&quot;'+esc(w.id)+'&quot;,'+(w.active?'false':'true')+')">'+(w.active?'Deactivate':'Reactivate')+'</button></td></tr>').join('')+'</table>':'No workers added to this shop yet.'}catch(e){$('workers').textContent=e.message}}
+async function addWorker(){try{const tenant=$('tenant').value.trim(),site=$('site').value;if(!tenant||!site)throw Error('Select a tenant and shop first.');await api('/admin/tenants/'+encodeURIComponent(tenant)+'/workers?site_id='+encodeURIComponent(site),{method:'POST',body:JSON.stringify({employee_code:$('code').value.trim(),full_name:$('name').value.trim(),role:$('role').value})});$('code').value='';$('name').value='';$('notice').textContent='Worker added successfully.';$('notice').classList.remove('hidden');await loadWorkers()}catch(e){$('error').textContent=e.message}}
+async function toggleWorker(id,active){try{await api('/admin/workers/'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify({active})});await loadWorkers()}catch(e){$('error').textContent=e.message}}
+load();
+</script></body></html>"""
+
+
 @router.get("/portal/settings", response_class=HTMLResponse)
 def settings_page():
     return HTMLResponse(SETTINGS_HTML)
