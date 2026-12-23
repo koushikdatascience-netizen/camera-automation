@@ -111,6 +111,17 @@ def test_multi_shop_settings_and_edge_connection(tmp_path, monkeypatch):
     shop_device_token = shop_device.json()["api_token"]
     edge_roster = client.get("/edge/v1/workers", headers={"Authorization": f"Bearer {shop_device_token}"})
     assert edge_roster.status_code == 200 and edge_roster.json()["items"][0]["employee_code"] == "EMP-001"
+    frame = b"\\xff\\xd8test-jpeg\\xff\\xd9"
+    frame_upload = client.post(
+        "/edge/v1/feeds/entrance/frame",
+        content=frame,
+        headers={"Authorization": f"Bearer {shop_device_token}", "Content-Type": "image/jpeg"},
+    )
+    assert frame_upload.status_code == 200
+    feeds = client.get("/portal/v1/tenants/tenant-a/feeds")
+    assert feeds.status_code == 200 and feeds.json()["items"][0]["camera_id"] == "entrance"
+    preview = client.get("/portal/v1/tenants/tenant-a/feeds/site-2/entrance/snapshot")
+    assert preview.status_code == 200 and preview.content == frame
     assert client.patch("/admin/workers/" + worker.json()["id"], json={"active": False}).json()["active"] == 0
     assert client.post("/admin/tenants/tenant-b/workers?site_id=site-2", json={
         "employee_code": "emp-002", "full_name": "Other Tenant Worker", "role": "WORKER"
@@ -158,6 +169,7 @@ def test_settings_page_and_health(tmp_path, monkeypatch):
     assert client.get("/portal/dashboard").status_code == 401
     assert client.get("/portal/workers").status_code == 200
     assert client.get("/portal/alerts").status_code == 200
+    assert client.get("/portal/live").status_code == 200
     client.post("/auth/login", json={"email": "owner@example.test", "password": "correct-horse-battery-staple"})
     assert client.get("/portal/dashboard").status_code == 200
     assert "Latest events" not in page.text
