@@ -41,6 +41,8 @@ class PortalStore:
                 CREATE INDEX IF NOT EXISTS idx_edge_events_type ON edge_events(tenant_id, event_type, event_time);
                 """
             )
+            self._ensure_column(conn, "edge_events", "status", "TEXT NOT NULL DEFAULT 'OPEN'")
+            self._ensure_column(conn, "edge_events", "acknowledged_at", "TEXT")
 
     @staticmethod
     def _ensure_column(conn, table: str, column: str, definition: str) -> None:
