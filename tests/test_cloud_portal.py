@@ -66,6 +66,23 @@ def test_multi_shop_settings_and_edge_connection(tmp_path, monkeypatch):
     assert device_rows[0]["last_seen_at"] is not None
     assert client.get("/portal/v1/tenants/tenant-a/summary").json()["events"]["ATTENDANCE_ENTRY"] == 1
 
+    alert_envelope = {
+        **envelope,
+        "tenant_id": "tenant-a",
+        "site_id": "site-1",
+        "edge_id": "edge-1",
+        "event_id": "alert-1",
+        "event_type": "UNKNOWN_INCIDENT",
+        "event_time": "2026-08-28T09:05:00+00:00",
+        "payload": {"event_id": "alert-1", "event_type": "UNKNOWN_INCIDENT", "metadata": {"attempts": 5}},
+    }
+    assert client.post("/edge/v1/events", json=alert_envelope, headers=headers).status_code == 200
+    alert_list = client.get("/portal/v1/tenants/tenant-a/alerts")
+    assert alert_list.status_code == 200 and alert_list.json()["items"][0]["status"] == "OPEN"
+    acknowledged = client.post("/portal/v1/tenants/tenant-a/alerts/alert-1/acknowledge")
+    assert acknowledged.status_code == 200 and acknowledged.json()["status"] == "ACKNOWLEDGED"
+    assert client.get("/portal/v1/tenants/tenant-a/alerts?status=OPEN").json()["items"] == []
+
     # A credential cannot write events for a different shop.
     envelope["tenant_id"] = "tenant-b"
     assert client.post("/edge/v1/events", json=envelope, headers=headers).status_code == 403
@@ -140,6 +157,7 @@ def test_settings_page_and_health(tmp_path, monkeypatch):
     assert "SNAPKEY" in page.text and "Connect a Windows EXE" in page.text
     assert client.get("/portal/dashboard").status_code == 401
     assert client.get("/portal/workers").status_code == 200
+    assert client.get("/portal/alerts").status_code == 200
     client.post("/auth/login", json={"email": "owner@example.test", "password": "correct-horse-battery-staple"})
     assert client.get("/portal/dashboard").status_code == 200
     assert "Latest events" not in page.text
