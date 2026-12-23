@@ -35,6 +35,9 @@ class LatestFeedCache:
         now = self._now()
         items = []
         with self._lock:
+            expired = [key for key, value in self._frames.items() if (now - value["received_at"]).total_seconds() > 60]
+            for key in expired:
+                self._frames.pop(key, None)
             for (tenant, site, edge, camera), value in self._frames.items():
                 if tenant != tenant_id:
                     continue
