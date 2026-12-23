@@ -43,7 +43,7 @@ cloud_client=CloudSyncClient(config.cloud_sync)
 alert_dispatcher=AlertDispatcher(config.alerts)
 license_manager=LicenseManager(config.edge)
 sync_worker=EdgeSyncWorker(store,cloud_client,config.edge,config.cloud_sync,license_manager)
-live_feed_worker=LiveFeedWorker(camera_manager,cloud_client,config.edge,fps=1.0)
+live_feed_worker=LiveFeedWorker(camera_manager,cloud_client,config.edge,config.live_feed)
 
 def _seed_packaged_object_security_model():
     if not getattr(sys, "frozen", False):
