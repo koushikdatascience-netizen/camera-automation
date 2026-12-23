@@ -366,6 +366,44 @@ def update_worker(worker_id: str, body: WorkerPatch, user=Depends(current_user))
     return dict(updated)
 
 
+@router.get("/portal/alerts", response_class=HTMLResponse)
+def alerts_page():
+    return HTMLResponse(ALERTS_HTML)
+
+
+ALERTS_HTML = r"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SnapKey | Alerts</title>
+<style>
+:root{font-family:Inter,Segoe UI,Arial,sans-serif;color:#17243a;background:#f4f7fb;--line:#e4eaf2;--muted:#718096;--blue:#2563eb}
+*{box-sizing:border-box}body{margin:0}header{background:#fff;border-bottom:1px solid var(--line);padding:18px 24px;display:flex;justify-content:space-between;align-items:center;gap:12px}
+main{max-width:1180px;margin:28px auto;padding:0 18px}.muted{color:var(--muted);font-size:13px}.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:22px;margin:16px 0}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}label{display:block;font-size:12px;font-weight:700;margin:0 0 6px;color:#526176}
+input,select{width:100%;height:42px;border:1px solid #cbd5e1;border-radius:8px;padding:0 11px;font:inherit}
+button{border:0;border-radius:8px;padding:10px 14px;background:var(--blue);color:white;font-weight:700;cursor:pointer}.secondary{background:#edf2f8;color:#24344d}
+.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}table{width:100%;border-collapse:collapse;min-width:760px}td,th{text-align:left;padding:12px;border-bottom:1px solid var(--line);font-size:13px;vertical-align:top}th{color:var(--muted);font-size:11px;text-transform:uppercase}
+.tablewrap{overflow:auto}.status{font-weight:700}.open{color:#b45309}.ack{color:#15803d}.hidden{display:none}
+@media(max-width:720px){.grid{grid-template-columns:1fr}}
+</style></head><body>
+<header><div><b>SNAPKEY VISION AI</b><div class="muted">Alerts centre</div></div><nav class="row"><a href="/portal/settings">Settings</a><a href="/portal/workers">Workers</a><a href="/portal/dashboard">Activity</a><button id="logout" class="secondary hidden" onclick="logout()">Sign out</button></nav></header>
+<main><h1>Alerts & incidents</h1><p class="muted">Review alert events received from shop devices. Acknowledgement records that a manager has reviewed an item; it does not delete the event or local evidence.</p>
+<section id="login" class="card"><h2>Sign in</h2><div class="grid"><div><label>Email</label><input id="email" type="email" autocomplete="username"></div><div><label>Password</label><input id="password" type="password" autocomplete="current-password"></div></div><p style="margin-top:14px"><button onclick="login()">Sign in</button></p><p id="error" class="muted"></p></section>
+<section id="app" class="hidden">
+<div class="card"><div class="grid"><div><label>Tenant ID</label><input id="tenant" placeholder="tenant_001"></div><div><label>Shop</label><select id="site"><option value="">All shops</option></select></div><div><label>Status</label><select id="status"><option value="">All statuses</option><option value="OPEN">Open</option><option value="ACKNOWLEDGED">Acknowledged</option></select></div></div><p style="margin-top:14px"><button onclick="loadAlerts()">Apply filters</button></p></div>
+<div class="card"><div class="row"><h2>Alert history</h2><span id="count" class="muted"></span><button class="secondary" onclick="loadAlerts()">Refresh</button></div><div class="tablewrap"><div id="alerts" class="muted">Loading alerts…</div></div></div>
+</section></main>
+<script>
+const $=id=>document.getElementById(id);
+async function api(url,opts={}){const r=await fetch(url,{...opts,headers:{'Content-Type':'application/json',...(opts.headers||{})}});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.detail||'Request failed');return d}
+function esc(s){return String(s??'-').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+async function login(){try{await api('/auth/login',{method:'POST',body:JSON.stringify({email:$('email').value,password:$('password').value})});await load()}catch(e){$('error').textContent=e.message}}
+async function logout(){await api('/auth/logout',{method:'POST'});location.reload()}
+async function load(){try{const me=await api('/auth/me');$('login').classList.add('hidden');$('app').classList.remove('hidden');$('logout').classList.remove('hidden');if(me.role!=='super_admin'){$('tenant').value=me.tenant_id;$('tenant').readOnly=true}await loadSites();await loadAlerts()}catch(e){$('login').classList.remove('hidden');$('error').textContent=e.message}}
+async function loadSites(){const tenant=$('tenant').value.trim();if(!tenant)return;const d=await api('/admin/tenants/'+encodeURIComponent(tenant)+'/sites');$('site').innerHTML='<option value="">All shops</option>'+d.items.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name)+'</option>').join('')}
+async function loadAlerts(){const tenant=$('tenant').value.trim();if(!tenant){$('alerts').textContent='Enter a tenant ID.';return}try{const q=new URLSearchParams({limit:'200'});if($('site').value)q.set('site_id',$('site').value);if($('status').value)q.set('status',$('status').value);const d=await api('/portal/v1/tenants/'+encodeURIComponent(tenant)+'/alerts?'+q);$('count').textContent=d.items.length+' record(s)';$('alerts').innerHTML=d.items.length?'<table><tr><th>Time</th><th>Alert</th><th>Shop / camera</th><th>Details</th><th>Status</th><th>Action</th></tr>'+d.items.map(x=>{const meta=(x.payload&&x.payload.payload&&x.payload.payload.metadata)||{};const detail=meta.object_label||meta.description||meta.person_count||meta.attempts||'';return '<tr><td>'+esc(x.event_time)+'</td><td><b>'+esc(x.event_type)+'</b></td><td>'+esc(x.site_id)+' / '+esc(x.camera_id)+'</td><td>'+esc(detail)+'</td><td class="status '+(x.status==='ACKNOWLEDGED'?'ack':'open')+'">'+esc(x.status)+'</td><td>'+(x.status==='OPEN'?'<button class="secondary" onclick="acknowledge(&quot;'+esc(x.id)+'&quot;)">Acknowledge</button>':'—')+'</td></tr>'}).join('')+'</table>':'No alert events match these filters.'}catch(e){$('alerts').textContent=e.message}}
+async function acknowledge(id){try{await api('/portal/v1/tenants/'+encodeURIComponent($('tenant').value.trim())+'/alerts/'+encodeURIComponent(id)+'/acknowledge',{method:'POST'});await loadAlerts()}catch(e){$('error').textContent=e.message}}
+load();
+</script></body></html>"""
+
+
 @router.get("/portal/workers", response_class=HTMLResponse)
 def workers_page():
     return HTMLResponse(WORKERS_HTML)
