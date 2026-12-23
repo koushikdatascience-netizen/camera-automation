@@ -144,6 +144,11 @@ class TenantCreate(BaseModel):
     temporary_password: str = Field(min_length=12, max_length=256)
 
 
+class SiteCreate(BaseModel):
+    site_id: str = Field(min_length=2, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
+    name: str = Field(min_length=2, max_length=120)
+
+
 class DeviceCreate(BaseModel):
     edge_id: str = Field(min_length=2, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
 
@@ -201,6 +206,18 @@ def create_tenant(body: TenantCreate, user=Depends(super_admin)):
             (secrets.token_hex(16), body.admin_email.lower(), _password_hash(body.temporary_password), "shop_admin", body.tenant_id, 1, now)
         )
     return {"ok": True, "tenant_id": body.tenant_id, "site_id": body.site_id}
+
+
+@router.post("/admin/tenants/{tenant_id}/sites")
+def create_site(tenant_id: str, body: SiteCreate, user=Depends(super_admin)):
+    now = _now()
+    with _db() as conn:
+        if not conn.execute("SELECT 1 FROM tenants WHERE id=?", (tenant_id,)).fetchone():
+            raise HTTPException(404, "Tenant not found.")
+        if conn.execute("SELECT 1 FROM sites WHERE id=? AND tenant_id=?", (body.site_id, tenant_id)).fetchone():
+            raise HTTPException(409, "Shop ID already exists for this tenant.")
+        conn.execute("INSERT INTO sites(id,tenant_id,name,created_at) VALUES(?,?,?,?)", (body.site_id, tenant_id, body.name, now))
+    return {"ok": True, "tenant_id": tenant_id, "site_id": body.site_id}
 
 
 @router.get("/admin/tenants/{tenant_id}/devices")
@@ -291,6 +308,7 @@ table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:12px;bor
 <div><label>Shop name</label><input id="shop-name" placeholder="Main Street Shop"></div><div><label>Shop ID</label><input id="site-id" placeholder="shop_001"></div>
 <div><label>Shop admin email</label><input id="admin-email" type="email"></div><div><label>Temporary password (12+ characters)</label><input id="admin-password" type="password"></div>
 </div><p style="margin:14px 0"><button onclick="createShop()">Create shop</button></p></div>
+<div id="add-site-card" class="card hidden"><h2>Add another shop to an existing tenant</h2><div class="grid"><div><label>Tenant ID</label><input id="new-site-tenant" placeholder="tenant_001"></div><div><label>New shop ID</label><input id="new-site-id" placeholder="shop_002"></div><div><label>Shop name</label><input id="new-site-name" placeholder="Second branch"></div></div><p style="margin:14px 0"><button onclick="addSite()">Add shop</button></p></div>
 <div class="card"><div class="row"><h2>Shops & device status</h2><button class="secondary" onclick="load()">Refresh</button></div><div id="shops" class="muted">Loading…</div><div id="devices" style="margin-top:18px" class="muted">No device records yet.</div></div>
 <div id="device-card" class="card"><h2>Connect a Windows EXE</h2><p class="muted">Create a unique credential for one shop device. The token is shown once; paste it into that shop's local EXE cloud-sync configuration.</p>
 <div class="grid"><div><label>Tenant ID</label><input id="device-tenant" placeholder="tenant_001"></div><div><label>Shop ID</label><input id="device-site" placeholder="shop_001"></div><div><label>Device ID</label><input id="device-edge" placeholder="edge_shop_001"></div></div>
@@ -301,7 +319,8 @@ const $=id=>document.getElementById(id);
 async function api(url,opts={}){const r=await fetch(url,{...opts,headers:{'Content-Type':'application/json',...(opts.headers||{})}});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.detail||'Request failed');return d}
 async function login(){try{await api('/auth/login',{method:'POST',body:JSON.stringify({email:$('email').value,password:$('password').value})});await load()}catch(e){$('login-error').textContent=e.message}}
 async function logout(){await api('/auth/logout',{method:'POST'});location.reload()}
-async function load(){try{const me=await api('/auth/me');$('login').classList.add('hidden');$('app').classList.remove('hidden');$('logout').classList.remove('hidden');$('account').textContent=me.email;$('role').textContent=me.role==='super_admin'?'SUPER ADMIN':'SHOP ADMIN';let tenantIds=[];if(me.role==='super_admin'){$('create-shop').classList.remove('hidden');const t=await api('/admin/tenants');$('shops').innerHTML='<table><tr><th>Tenant</th><th>Name</th><th>Shops</th></tr>'+t.items.map(x=>'<tr><td>'+esc(x.id)+'</td><td>'+esc(x.name)+'</td><td>'+x.site_count+'</td></tr>').join('')+'</table>';tenantIds=t.items.map(x=>x.id)}else{$('shops').textContent='Your account is restricted to tenant '+me.tenant_id+'.';$('create-shop').classList.add('hidden');$('device-card').classList.add('hidden');tenantIds=[me.tenant_id]}const lists=await Promise.all(tenantIds.map(id=>api('/admin/tenants/'+encodeURIComponent(id)+'/devices')));const rows=lists.flatMap(x=>x.items);$('devices').innerHTML=rows.length?'<table><tr><th>Device</th><th>Shop</th><th>Last heartbeat</th><th>Status</th></tr>'+rows.map(x=>{const age=x.last_seen_at?Date.now()-Date.parse(x.last_seen_at):Infinity;const state=x.revoked?'Revoked':age<90000?'Online':x.last_seen_at?'Offline':'Waiting';return '<tr><td>'+esc(x.edge_id)+'</td><td>'+esc(x.site_id)+'</td><td>'+esc(x.last_seen_at||'Never received')+'</td><td>'+state+'</td></tr>'}).join('')+'</table>':'No devices provisioned yet.'}catch(e){$('login').classList.remove('hidden');$('login-error').textContent=e.message}}
+async function load(){try{const me=await api('/auth/me');$('login').classList.add('hidden');$('app').classList.remove('hidden');$('logout').classList.remove('hidden');$('account').textContent=me.email;$('role').textContent=me.role==='super_admin'?'SUPER ADMIN':'SHOP ADMIN';let tenantIds=[];if(me.role==='super_admin'){$('create-shop').classList.remove('hidden');$('add-site-card').classList.remove('hidden');const t=await api('/admin/tenants');$('shops').innerHTML='<table><tr><th>Tenant</th><th>Name</th><th>Shops</th></tr>'+t.items.map(x=>'<tr><td>'+esc(x.id)+'</td><td>'+esc(x.name)+'</td><td>'+x.site_count+'</td></tr>').join('')+'</table>';tenantIds=t.items.map(x=>x.id)}else{$('shops').textContent='Your account is restricted to tenant '+me.tenant_id+'.';$('create-shop').classList.add('hidden');$('device-card').classList.add('hidden');tenantIds=[me.tenant_id]}const lists=await Promise.all(tenantIds.map(id=>api('/admin/tenants/'+encodeURIComponent(id)+'/devices')));const rows=lists.flatMap(x=>x.items);$('devices').innerHTML=rows.length?'<table><tr><th>Device</th><th>Shop</th><th>Last heartbeat</th><th>Status</th></tr>'+rows.map(x=>{const age=x.last_seen_at?Date.now()-Date.parse(x.last_seen_at):Infinity;const state=x.revoked?'Revoked':age<90000?'Online':x.last_seen_at?'Offline':'Waiting';return '<tr><td>'+esc(x.edge_id)+'</td><td>'+esc(x.site_id)+'</td><td>'+esc(x.last_seen_at||'Never received')+'</td><td>'+state+'</td></tr>'}).join('')+'</table>':'No devices provisioned yet.'}catch(e){$('login').classList.remove('hidden');$('login-error').textContent=e.message}}
+async function addSite(){try{await api('/admin/tenants/'+encodeURIComponent($('new-site-tenant').value)+'/sites',{method:'POST',body:JSON.stringify({site_id:$('new-site-id').value,name:$('new-site-name').value})});alert('Shop added.');await load()}catch(e){alert(e.message)}}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 async function createShop(){try{await api('/admin/tenants',{method:'POST',body:JSON.stringify({name:$('tenant-name').value,tenant_id:$('tenant-id').value,shop_name:$('shop-name').value,site_id:$('site-id').value,admin_email:$('admin-email').value,temporary_password:$('admin-password').value})});alert('Shop and administrator created.');await load()}catch(e){alert(e.message)}}
 async function provision(){try{const d=await api('/admin/tenants/'+encodeURIComponent($('device-tenant').value)+'/sites/'+encodeURIComponent($('device-site').value)+'/devices',{method:'POST',body:JSON.stringify({edge_id:$('device-edge').value})});$('credential').classList.remove('hidden');$('credential').textContent='Copy this one-time credential now. Add these values to the EXE config.yaml:\nedge:\n  edge_id: '+d.edge_id+'\n  tenant_id: '+d.tenant_id+'\n  site_id: '+d.site_id+'\ncloud_sync:\n  enabled: true\n  base_url: '+location.origin+'\n  api_token: '+d.api_token}catch(e){alert(e.message)}}
