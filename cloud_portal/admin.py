@@ -126,10 +126,6 @@ def authenticate_edge(authorization: str | None) -> dict[str, str]:
         if row:
             conn.execute("UPDATE edge_credentials SET last_seen_at=? WHERE token_hash=?", (_now(), digest))
             return dict(row)
-    # Backward-compatible single-token mode is permitted only when explicitly configured.
-    legacy = os.getenv("SNAPKEY_EDGE_API_TOKEN", "").strip()
-    if legacy and hmac.compare_digest(token, legacy):
-        return {}
     raise HTTPException(401, "Invalid or revoked edge credential.")
 
 
@@ -231,6 +227,22 @@ def provision_device(tenant_id: str, site_id: str, body: DeviceCreate, user=Depe
     return {"credential_id": credential_id, "edge_id": body.edge_id, "tenant_id": tenant_id, "site_id": site_id, "api_token": token}
 
 
+@router.post("/edge/v1/heartbeat")
+def edge_heartbeat(payload: dict[str, Any], authorization: str | None = Header(default=None)):
+    scope = authenticate_edge(authorization)
+    for key in ("tenant_id", "site_id", "edge_id"):
+        if not payload.get(key):
+            raise HTTPException(400, f"Missing {key}.")
+        if scope and payload[key] != scope[key]:
+            raise HTTPException(403, "Device identity does not match its assigned shop.")
+    now = _now()
+    with _db() as conn:
+        conn.execute("INSERT OR IGNORE INTO tenants(id,name,created_at) VALUES(?,?,?)", (payload["tenant_id"], payload["tenant_id"], now))
+        conn.execute("INSERT OR IGNORE INTO sites(id,tenant_id,name,created_at) VALUES(?,?,?,?)", (payload["site_id"], payload["tenant_id"], payload["site_id"], now))
+        conn.execute("INSERT INTO edge_machines(id,tenant_id,site_id,last_seen_at) VALUES(?,?,?,?) ON CONFLICT(id,tenant_id,site_id) DO UPDATE SET last_seen_at=excluded.last_seen_at", (payload["edge_id"], payload["tenant_id"], payload["site_id"], now))
+    return {"ok": True, "received_at": now}
+
+
 @router.post("/admin/devices/{credential_id}/revoke")
 def revoke_device(credential_id: str, user=Depends(super_admin)):
     with _db() as conn:
@@ -285,7 +297,7 @@ table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:12px;bor
 async function api(url,opts={}){const r=await fetch(url,{...opts,headers:{'Content-Type':'application/json',...(opts.headers||{})}});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.detail||'Request failed');return d}
 async function login(){try{await api('/auth/login',{method:'POST',body:JSON.stringify({email:email.value,password:password.value})});await load()}catch(e){document.getElementById('login-error').textContent=e.message}}
 async function logout(){await api('/auth/logout',{method:'POST'});location.reload()}
-async function load(){try{const me=await api('/auth/me');document.getElementById('login').classList.add('hidden');document.getElementById('app').classList.remove('hidden');document.getElementById('logout').classList.remove('hidden');account.textContent=me.email;role.textContent=me.role==='super_admin'?'SUPER ADMIN':'SHOP ADMIN';if(me.role==='super_admin'){document.getElementById('create-shop').classList.remove('hidden');const t=await api('/admin/tenants');shops.innerHTML='<table><tr><th>Tenant</th><th>Name</th><th>Shops</th></tr>'+t.items.map(x=>'<tr><td>'+esc(x.id)+'</td><td>'+esc(x.name)+'</td><td>'+x.site_count+'</td></tr>').join('')+'</table>'}else{deviceTenant.value=me.tenant_id;shops.textContent='Your account is restricted to tenant '+me.tenant_id+'.'} }catch(e){document.getElementById('login').classList.remove('hidden')}}
+async function load(){try{const me=await api('/auth/me');document.getElementById('login').classList.add('hidden');document.getElementById('app').classList.remove('hidden');document.getElementById('logout').classList.remove('hidden');document.getElementById('account').textContent=me.email;document.getElementById('role').textContent=me.role==='super_admin'?'SUPER ADMIN':'SHOP ADMIN';if(me.role==='super_admin'){document.getElementById('create-shop').classList.remove('hidden');const t=await api('/admin/tenants');document.getElementById('shops').innerHTML='<table><tr><th>Tenant</th><th>Name</th><th>Shops</th></tr>'+t.items.map(x=>'<tr><td>'+esc(x.id)+'</td><td>'+esc(x.name)+'</td><td>'+x.site_count+'</td></tr>').join('')+'</table>'}else{document.getElementById('device-tenant').value=me.tenant_id;document.getElementById('shops').textContent='Your account is restricted to tenant '+me.tenant_id+'.';document.getElementById('create-shop').classList.add('hidden');document.querySelector('#app .card:nth-of-type(3)').classList.add('hidden')} }catch(e){document.getElementById('login').classList.remove('hidden')}}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 async function createShop(){try{await api('/admin/tenants',{method:'POST',body:JSON.stringify({name:tenantName.value,tenant_id:tenantId.value,shop_name:shopName.value,site_id:siteId.value,admin_email:adminEmail.value,temporary_password:adminPassword.value})});alert('Shop and administrator created.');await load()}catch(e){alert(e.message)}}
 async function provision(){try{const d=await api('/admin/tenants/'+encodeURIComponent(deviceTenant.value)+'/sites/'+encodeURIComponent(deviceSite.value)+'/devices',{method:'POST',body:JSON.stringify({edge_id:deviceEdge.value})});credential.classList.remove('hidden');credential.innerHTML='<b>Copy this token now. It will not be shown again.</b><p style="word-break:break-all">'+esc(d.api_token)+'</p><button onclick="navigator.clipboard.writeText('+JSON.stringify(d.api_token)+')">Copy token</button><p>Set cloud_sync.enabled=true, cloud_sync.base_url to this portal URL, and cloud_sync.api_token to this value in the EXE configuration.</p>'}catch(e){alert(e.message)}}
