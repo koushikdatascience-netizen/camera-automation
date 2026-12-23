@@ -27,4 +27,4 @@ jobs:
       - name: Compile changed Python modules
         run: python -m compileall -q cloud_portal camera_service/sync_worker.py
       - name: Run multi-shop portal tests
-        run: python -m pytest tests/test_cloud_portal.py tests/test_cloud_workers.py tests/test_cloud_alerts.py -q
+        run: python -m pytest tests/test_cloud_portal.py tests/test_cloud_workers.py tests/test_cloud_alerts.py tests/test_live_feed.py -q
