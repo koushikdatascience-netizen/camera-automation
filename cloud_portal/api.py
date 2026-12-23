@@ -106,12 +106,19 @@ async def upload_live_frame(camera_id: str, request: Request, authorization: str
     if content_type != "image/jpeg":
         raise HTTPException(415, "Only JPEG frames are accepted.")
     content_length = request.headers.get("content-length")
-    if content_length and int(content_length) > 1_500_000:
-        raise HTTPException(413, "Frame exceeds the 1.5 MB limit.")
+    if content_length:
+        try:
+            if int(content_length) > 1_500_000:
+                raise HTTPException(413, "Frame exceeds the 1.5 MB limit.")
+        except ValueError:
+            raise HTTPException(400, "Invalid content length.")
     frame = await request.body()
     if not frame or len(frame) > 1_500_000 or not frame.startswith(b"\xff\xd8") or not frame.endswith(b"\xff\xd9"):
         raise HTTPException(400, "Invalid or oversized JPEG frame.")
-    received_at = feed_cache.put(scope["tenant_id"], scope["site_id"], scope["edge_id"], camera_id, frame)
+    try:
+        received_at = feed_cache.put(scope["tenant_id"], scope["site_id"], scope["edge_id"], camera_id, frame)
+    except ValueError as exc:
+        raise HTTPException(429, str(exc))
     return {"ok": True, "camera_id": camera_id, "received_at": received_at}
 
 
