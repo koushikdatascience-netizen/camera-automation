@@ -21,6 +21,16 @@ http://127.0.0.1:8091/setup
 
 If the browser does not open automatically, open the link manually.
 
+## Cloud Connection Test
+
+1. In the Admin Portal, create the shop and generate a unique device credential for this PC.
+2. Open **Cloud Connection** in the local setup page.
+3. Enter the portal URL, tenant ID, shop ID, device ID, and one-time credential.
+4. Select **VERIFY AND CONNECT THIS PC**.
+5. Confirm the page reports the PC as connected and the Admin Portal shows its heartbeat.
+
+Generate a separate credential for every additional PC, even when multiple PCs belong to the same shop. Remote portals must use HTTPS.
+
 ## Webcam Test
 
 In **Cameras**, add:

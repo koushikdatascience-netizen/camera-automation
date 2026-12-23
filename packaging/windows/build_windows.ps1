@@ -93,7 +93,12 @@ try {
                 exit 1
             }
         }
-        Write-Host "Verified bundled yolo11m.pt, scissors model, and default config."
+        $ForbiddenInsightFace = Join-Path $InternalDir "insightface\models\buffalo_l"
+        if (Test-Path $ForbiddenInsightFace) {
+            Write-Error "Unlicensed InsightFace buffalo_l weights must not be included in this installer."
+            exit 1
+        }
+        Write-Host "Verified object-detection models and default config; no InsightFace weights are bundled."
 
         # Create start/stop scripts inside the installable app folder
         $StartScriptContent = @"

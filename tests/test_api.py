@@ -28,3 +28,57 @@ def test_license_blocks_camera_limit_and_unlicensed_features(tmp_path,monkeypatc
  api.camera_manager=api.CameraManager(str(tmp_path/'feature.db'))
  premium=c.post('/api/v1/cameras',json={'camera_id':'cam3','name':'Camera 3','rtsp_url':'2','features':{'object_security':True}})
  assert premium.status_code==402
+
+
+def test_edge_cloud_connection_verifies_and_persists_settings(tmp_path, monkeypatch):
+ monkeypatch.chdir(tmp_path)
+ import camera_service.api as api
+ from camera_service.config import EdgeConfig, CloudSyncConfig
+
+ api.config.edge = EdgeConfig()
+ api.config.cloud_sync = CloudSyncConfig()
+ api.cloud_client.config = api.config.cloud_sync
+ calls = []
+ monkeypatch.setattr(api.CloudSyncClient, "heartbeat", lambda self, edge, status: calls.append((edge.edge_id, edge.tenant_id, edge.site_id)) or {"ok": True})
+ monkeypatch.setattr(api, "_save_runtime_config", lambda: None)
+
+ c = TestClient(api.app)
+ payload = {
+  "base_url": "https://portal.example.com",
+  "api_token": "test-device-credential-with-enough-length",
+  "edge_id": "shop_a_pc_01",
+  "tenant_id": "tenant_a",
+  "site_id": "shop_a"
+ }
+ response = c.post('/api/v1/edge/connect', json=payload)
+ assert response.status_code == 200
+ assert response.json()["ok"] is True
+ assert calls == [("shop_a_pc_01", "tenant_a", "shop_a")]
+ assert api.cloud_client.enabled() is True
+ saved = c.get('/api/v1/edge/connection').json()
+ assert saved["enabled"] is True
+ assert saved["edge_id"] == "shop_a_pc_01"
+ assert saved["api_token_configured"] is True
+ assert "api_token" not in saved
+
+
+def test_edge_cloud_connection_rejects_remote_http(tmp_path, monkeypatch):
+ monkeypatch.chdir(tmp_path)
+ import camera_service.api as api
+ c = TestClient(api.app)
+ response = c.post('/api/v1/edge/connect', json={
+  "base_url": "http://portal.example.com",
+  "api_token": "test-device-credential-with-enough-length",
+  "edge_id": "shop_a_pc_01",
+  "tenant_id": "tenant_a",
+  "site_id": "shop_a"
+ })
+ assert response.status_code == 400
+
+
+def test_face_service_does_not_load_insightface_by_default(monkeypatch):
+ monkeypatch.delenv("SNAPKEY_ENABLE_INSIGHTFACE", raising=False)
+ from camera_service.face_service import FaceService
+ service = FaceService(store=None)
+ assert service._app is None
+ assert service._cascade is not None

@@ -52,6 +52,10 @@ dshow:USB Camera
 9. Go to **Attendance** to see presence and break/person events.
 10. Go to **Unknown Persons** or watch the top alert banner for unidentified-person incidents.
 
+## Face matching licensing status
+
+The Windows installer build intentionally excludes InsightFace and the pretrained `buffalo_l` model. Face matching and face enrollment therefore remain unavailable in that installer until a model with suitable rights for the intended use is approved. The app does not download pretrained InsightFace weights automatically. Do not set `SNAPKEY_ENABLE_INSIGHTFACE=1` unless the selected model and its use have been properly licensed. Camera connection, cloud sync, camera inventory, and object-security functions are separate from this face-matching restriction.
+
 ## Personnel And Face Enrollment
 
 Use a clear front-facing image with exactly one usable face.
@@ -180,3 +184,34 @@ Push latest code:
 ```powershell
 git push origin main
 ```
+
+
+## Multi-shop cloud settings (development)
+
+The cloud portal provides a first-stage Settings page at `/portal/settings` with two roles:
+
+- **Super Admin**: creates tenants and shops, creates shop administrators, provisions a separate device credential for each PC, and views device heartbeat status.
+- **Shop Admin**: manages devices and workers only within their own tenant.
+
+Configure these server environment variables before starting the portal:
+
+```powershell
+$env:SNAPKEY_PORTAL_SESSION_SECRET = "GENERATE_A_LONG_RANDOM_SECRET"
+$env:SNAPKEY_SUPERADMIN_EMAIL = "admin@example.com"
+$env:SNAPKEY_SUPERADMIN_PASSWORD = "USE_A_UNIQUE_LONG_PASSWORD"
+$env:SNAPKEY_COOKIE_SECURE = "1"
+```
+
+Use `SNAPKEY_COOKIE_SECURE=1` behind HTTPS. For isolated local HTTP development only, set it to `0`. Never commit production secrets to Git or put the portal session secret on a shop PC.
+
+Open `https://YOUR-PORTAL-HOST/portal/settings`, create the tenant and shops, then generate one device credential for each Windows PC. The raw credential is shown once.
+
+On each shop PC, open the SnapKey Vision AI setup page and select **Cloud Connection**. Enter the portal URL, tenant ID, shop ID, that PC's device ID, and its one-time credential. The EXE verifies the credential with the portal before saving the connection to the PC's local configuration. Remote cloud connections require HTTPS; plain HTTP is accepted only for localhost development. Never reuse one PC's device credential on another PC.
+
+Each PC continues to process its own cameras locally and keeps its SQLite event queue. The background sync worker sends device heartbeats and queued events. If internet access is interrupted, local camera processing and event queuing continue; synchronization retries when connectivity returns.
+
+The authenticated activity dashboard is available at `/portal/dashboard`. The Live Feeds page is available at `/portal/live`. Live preview is explicitly opt-in per PC using `live_feed.enabled: true`; enabling event sync alone does not transmit video. The edge relays a resized JPEG preview at a limited rate, and the cloud keeps only the latest frame in process memory, not a recording. The first relay is designed for a single cloud portal process; a multi-instance deployment needs a shared ephemeral frame cache. Alerts are available at `/portal/alerts`; acknowledgement does not delete the original event or local evidence. The worker directory is available at `/portal/workers`; it stores basic employee roster details, not biometric templates. The EXE downloads its assigned shop's roster while preserving locally enrolled face profiles.
+
+**Central camera inventory:** open `/portal/cameras` to see cameras reported by every connected PC, grouped by shop and device. The edge sends camera ID, display name, source type, role, enabled state, and online state; RTSP URLs and camera passwords are deliberately excluded. Inventory refreshes with the device heartbeat.
+
+**Important deployment notes:** use HTTPS, a unique high-entropy session secret, a unique Super Admin password, and a protected server database. Device credentials are stored as SHA-256 hashes and can be revoked. Tenant summary/event APIs enforce tenant scope. Do not deploy to shops until automated tests, the Windows installer, and real camera acceptance tests pass.

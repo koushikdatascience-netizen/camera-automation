@@ -12,6 +12,7 @@ class SyncRunResult:
     blocked: bool = False
     synced: int = 0
     failed: int = 0
+    workers_synced: int = 0
     message: str = ""
 
     def model_dump(self) -> dict[str, Any]:
@@ -20,6 +21,7 @@ class SyncRunResult:
             "blocked": self.blocked,
             "synced": self.synced,
             "failed": self.failed,
+            "workers_synced": self.workers_synced,
             "message": self.message,
         }
 
@@ -27,12 +29,13 @@ class SyncRunResult:
 class EdgeSyncWorker:
     """Best-effort local queue drain for cloud portal/mobile visibility."""
 
-    def __init__(self, store, cloud_client, edge_config, sync_config, license_manager):
+    def __init__(self, store, cloud_client, edge_config, sync_config, license_manager, camera_manager=None):
         self.store = store
         self.cloud_client = cloud_client
         self.edge_config = edge_config
         self.sync_config = sync_config
         self.license_manager = license_manager
+        self.camera_manager = camera_manager
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
@@ -57,6 +60,32 @@ class EdgeSyncWorker:
             delay = max(2.0, float(getattr(self.sync_config, "interval_seconds", 15.0)))
             self._stop.wait(delay)
 
+    def _camera_inventory(self) -> list[dict[str, Any]] | None:
+        if self.camera_manager is None:
+            return None
+        items = []
+        try:
+            cameras = self.camera_manager.list_cameras()
+        except Exception:
+            return None
+        for camera in cameras[:256]:
+            try:
+                status = self.camera_manager.get_camera_status(camera.camera_id)
+            except Exception:
+                status = None
+            role = getattr(camera.camera_role, "value", camera.camera_role)
+            state = getattr(status.state, "value", status.state) if status else "UNKNOWN"
+            items.append({
+                "camera_id": str(camera.camera_id)[:128],
+                "name": str(camera.name)[:128],
+                "source_type": str(camera.source_type)[:32],
+                "camera_role": str(role)[:32],
+                "enabled": bool(camera.enabled),
+                "online": bool(status and status.online),
+                "state": str(state)[:32],
+            })
+        return items
+
     def run_once(self) -> SyncRunResult:
         with self._lock:
             if not self.cloud_client.enabled():
@@ -64,11 +93,33 @@ class EdgeSyncWorker:
                 self._remember(result)
                 return result
 
+            heartbeat_error = None
+            try:
+                self.cloud_client.heartbeat(self.edge_config, {
+                    "state": "online",
+                    "sync_worker_running": bool(self._thread and self._thread.is_alive()),
+                    "reported_at": self.store.now(),
+                    "cameras": self._camera_inventory(),
+                })
+            except Exception as exc:
+                heartbeat_error = str(exc)
+
             license_status = self.license_manager.status()
             if not license_status.active:
                 result = SyncRunResult(enabled=True, blocked=True, message=license_status.reason)
-                self._remember(result, {"license": license_status.model_dump()})
+                extra = {"license": license_status.model_dump()}
+                if heartbeat_error:
+                    extra["heartbeat_error"] = heartbeat_error
+                self._remember(result, extra)
                 return result
+
+            workers_synced = 0
+            worker_sync_error = None
+            try:
+                workers = self.cloud_client.fetch_workers(self.edge_config)
+                workers_synced = self.store.sync_cloud_workers(workers)
+            except Exception as exc:
+                worker_sync_error = str(exc)
 
             synced = 0
             failed = 0
@@ -82,7 +133,12 @@ class EdgeSyncWorker:
                     self.store.mark_event_failed(row["id"], str(exc))
                     failed += 1
 
-            result = SyncRunResult(enabled=True, synced=synced, failed=failed)
+            messages = []
+            if heartbeat_error:
+                messages.append("Heartbeat failed: " + heartbeat_error)
+            if worker_sync_error:
+                messages.append("Worker roster sync failed: " + worker_sync_error)
+            result = SyncRunResult(enabled=True, synced=synced, failed=failed, workers_synced=workers_synced, message="; ".join(messages))
             self._remember(result)
             return result
 

@@ -1,4 +1,5 @@
 from __future__ import annotations
+import os
 import threading
 import cv2, numpy as np
 from camera_service.bbox_utils import normalize_xyxy, width, height, area
@@ -6,10 +7,16 @@ from camera_service.bbox_utils import normalize_xyxy, width, height, area
 class FaceService:
     def __init__(self, store, det_size=(640,640)):
         self.store=store; self._lock=threading.RLock(); self._app=None; self._cascade=None
-        try:
-            from insightface.app import FaceAnalysis
-            self._app=FaceAnalysis(name='buffalo_l', providers=['CPUExecutionProvider']); self._app.prepare(ctx_id=-1,det_size=det_size)
-        except Exception:
+        # Do not download or load pretrained InsightFace weights by default.
+        # Enable only after confirming the selected model is licensed for its intended use.
+        insightface_enabled = os.environ.get("SNAPKEY_ENABLE_INSIGHTFACE", "0").strip().lower() in {"1", "true", "yes", "on"}
+        if insightface_enabled:
+            try:
+                from insightface.app import FaceAnalysis
+                self._app=FaceAnalysis(name='buffalo_l', providers=['CPUExecutionProvider']); self._app.prepare(ctx_id=-1,det_size=det_size)
+            except Exception:
+                self._cascade=cv2.CascadeClassifier(cv2.data.haarcascades+'haarcascade_frontalface_default.xml')
+        else:
             self._cascade=cv2.CascadeClassifier(cv2.data.haarcascades+'haarcascade_frontalface_default.xml')
     def detect(self,frame):
         if self._app is not None:
@@ -34,5 +41,5 @@ class FaceService:
         faces=self.detect(image)
         usable=[f for f in faces if self.quality(f,image.shape)>=0.35]
         if len(usable)!=1: raise ValueError(f'expected exactly one usable face, found {len(usable)}')
-        if usable[0]['embedding'] is None: raise ValueError('InsightFace embedding unavailable; install insightface/onnxruntime')
+        if usable[0]['embedding'] is None: raise ValueError('Face matching is disabled because no licensed embedding model is configured')
         return usable[0]['embedding'].astype(float).tolist(), self.quality(usable[0],image.shape)
