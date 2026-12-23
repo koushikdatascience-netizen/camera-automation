@@ -12,6 +12,7 @@ def _client(tmp_path, monkeypatch):
     import cloud_portal.api as api
     importlib.reload(admin)
     importlib.reload(api)
+    admin._init_auth_tables()
     return TestClient(api.app)
 
 
