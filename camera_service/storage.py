@@ -80,11 +80,11 @@ class SQLiteStore:
                     continue
                 active = int(bool(worker.get("active", True)))
                 updated_at = str(worker.get("updated_at") or self.now())
-                existing = c.execute("SELECT id FROM personnel WHERE employee_code=?", (employee_code,)).fetchone()
+                existing = c.execute("SELECT id FROM personnel WHERE UPPER(employee_code)=?", (employee_code,)).fetchone()
                 if existing:
                     c.execute(
-                        "UPDATE personnel SET full_name=?,role=?,active=?,updated_at=? WHERE id=?",
-                        (full_name, role, active, updated_at, existing["id"])
+                        "UPDATE personnel SET employee_code=?,full_name=?,role=?,active=?,updated_at=? WHERE id=?",
+                        (employee_code, full_name, role, active, updated_at, existing["id"])
                     )
                 else:
                     person_id = str(worker.get("id") or uuid.uuid4())
