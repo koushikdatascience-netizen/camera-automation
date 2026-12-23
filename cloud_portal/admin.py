@@ -220,6 +220,15 @@ def create_site(tenant_id: str, body: SiteCreate, user=Depends(super_admin)):
     return {"ok": True, "tenant_id": tenant_id, "site_id": body.site_id}
 
 
+@router.get("/admin/tenants/{tenant_id}/sites")
+def list_sites(tenant_id: str, user=Depends(current_user)):
+    if user["role"] != "super_admin" and user["tenant_id"] != tenant_id:
+        raise HTTPException(403, "Tenant access denied.")
+    with _db() as conn:
+        rows = conn.execute("SELECT id,name FROM sites WHERE tenant_id=? ORDER BY name", (tenant_id,)).fetchall()
+    return {"items": [dict(row) for row in rows]}
+
+
 @router.get("/admin/tenants/{tenant_id}/devices")
 def list_devices(tenant_id: str, user=Depends(current_user)):
     if user["role"] != "super_admin" and user["tenant_id"] != tenant_id:
@@ -233,7 +242,9 @@ def list_devices(tenant_id: str, user=Depends(current_user)):
 
 
 @router.post("/admin/tenants/{tenant_id}/sites/{site_id}/devices")
-def provision_device(tenant_id: str, site_id: str, body: DeviceCreate, user=Depends(super_admin)):
+def provision_device(tenant_id: str, site_id: str, body: DeviceCreate, user=Depends(current_user)):
+    if user["role"] != "super_admin" and user["tenant_id"] != tenant_id:
+        raise HTTPException(403, "Tenant access denied.")
     token = secrets.token_urlsafe(36)
     credential_id = secrets.token_hex(12)
     with _db() as conn:
@@ -268,9 +279,12 @@ def edge_heartbeat(payload: dict[str, Any], authorization: str | None = Header(d
 
 
 @router.post("/admin/devices/{credential_id}/revoke")
-def revoke_device(credential_id: str, user=Depends(super_admin)):
+def revoke_device(credential_id: str, user=Depends(current_user)):
     with _db() as conn:
-        cur = conn.execute("UPDATE edge_credentials SET revoked=1 WHERE id=?", (credential_id,))
+        if user["role"] == "super_admin":
+            cur = conn.execute("UPDATE edge_credentials SET revoked=1 WHERE id=?", (credential_id,))
+        else:
+            cur = conn.execute("UPDATE edge_credentials SET revoked=1 WHERE id=? AND tenant_id=?", (credential_id, user["tenant_id"]))
         if cur.rowcount == 0:
             raise HTTPException(404, "Device credential not found.")
     return {"ok": True}
@@ -315,7 +329,7 @@ table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:12px;bor
 <div id="add-site-card" class="card hidden"><h2>Add another shop to an existing tenant</h2><div class="grid"><div><label>Tenant ID</label><input id="new-site-tenant" placeholder="tenant_001"></div><div><label>New shop ID</label><input id="new-site-id" placeholder="shop_002"></div><div><label>Shop name</label><input id="new-site-name" placeholder="Second branch"></div></div><p style="margin:14px 0"><button onclick="addSite()">Add shop</button></p></div>
 <div class="card"><div class="row"><h2>Shops & device status</h2><button class="secondary" onclick="load()">Refresh</button></div><div id="shops" class="muted">Loading…</div><div id="devices" style="margin-top:18px" class="muted">No device records yet.</div></div>
 <div id="device-card" class="card"><h2>Connect a Windows EXE</h2><p class="muted">Create a unique credential for one shop device. The token is shown once; paste it into that shop's local EXE cloud-sync configuration.</p>
-<div class="grid"><div><label>Tenant ID</label><input id="device-tenant" placeholder="tenant_001"></div><div><label>Shop ID</label><input id="device-site" placeholder="shop_001"></div><div><label>Device ID</label><input id="device-edge" placeholder="edge_shop_001"></div></div>
+<div class="grid"><div><label>Tenant ID</label><input id="device-tenant" placeholder="tenant_001" onchange="loadSites()"></div><div><label>Shop</label><select id="device-site"><option value="">Select a shop</option></select></div><div><label>Device ID</label><input id="device-edge" placeholder="edge_shop_001"></div></div>
 <p style="margin:14px 0"><button onclick="provision()">Generate device credential</button></p><div id="credential" class="notice hidden"></div></div>
 </section></main>
 <script>
@@ -323,7 +337,8 @@ const $=id=>document.getElementById(id);
 async function api(url,opts={}){const r=await fetch(url,{...opts,headers:{'Content-Type':'application/json',...(opts.headers||{})}});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.detail||'Request failed');return d}
 async function login(){try{await api('/auth/login',{method:'POST',body:JSON.stringify({email:$('email').value,password:$('password').value})});await load()}catch(e){$('login-error').textContent=e.message}}
 async function logout(){await api('/auth/logout',{method:'POST'});location.reload()}
-async function load(){try{const me=await api('/auth/me');$('login').classList.add('hidden');$('app').classList.remove('hidden');$('logout').classList.remove('hidden');$('account').textContent=me.email;$('role').textContent=me.role==='super_admin'?'SUPER ADMIN':'SHOP ADMIN';let tenantIds=[];if(me.role==='super_admin'){$('create-shop').classList.remove('hidden');$('add-site-card').classList.remove('hidden');const t=await api('/admin/tenants');$('shops').innerHTML='<table><tr><th>Tenant</th><th>Name</th><th>Shops</th></tr>'+t.items.map(x=>'<tr><td>'+esc(x.id)+'</td><td>'+esc(x.name)+'</td><td>'+x.site_count+'</td></tr>').join('')+'</table>';tenantIds=t.items.map(x=>x.id)}else{$('shops').textContent='Your account is restricted to tenant '+me.tenant_id+'.';$('create-shop').classList.add('hidden');$('device-card').classList.add('hidden');tenantIds=[me.tenant_id]}const lists=await Promise.all(tenantIds.map(id=>api('/admin/tenants/'+encodeURIComponent(id)+'/devices')));const rows=lists.flatMap(x=>x.items);$('devices').innerHTML=rows.length?'<table><tr><th>Device</th><th>Shop</th><th>Last heartbeat</th><th>Status</th><th>Action</th></tr>'+rows.map(x=>{const age=x.last_seen_at?Date.now()-Date.parse(x.last_seen_at):Infinity;const state=x.revoked?'Revoked':age<90000?'Online':x.last_seen_at?'Offline':'Waiting';return '<tr><td>'+esc(x.edge_id)+'</td><td>'+esc(x.site_id)+'</td><td>'+esc(x.last_seen_at||'Never received')+'</td><td>'+state+'</td><td>'+(me.role==='super_admin'&&!x.revoked?'<button class="secondary" onclick="revokeDevice(&quot;'+esc(x.id)+'&quot;)">Revoke</button>':'')+'</td></tr>'}).join('')+'</table>':'No devices provisioned yet.'}catch(e){$('login').classList.remove('hidden');$('login-error').textContent=e.message}}
+async function load(){try{const me=await api('/auth/me');$('login').classList.add('hidden');$('app').classList.remove('hidden');$('logout').classList.remove('hidden');$('account').textContent=me.email;$('role').textContent=me.role==='super_admin'?'SUPER ADMIN':'SHOP ADMIN';let tenantIds=[];if(me.role==='super_admin'){$('create-shop').classList.remove('hidden');$('add-site-card').classList.remove('hidden');const t=await api('/admin/tenants');$('shops').innerHTML='<table><tr><th>Tenant</th><th>Name</th><th>Shops</th></tr>'+t.items.map(x=>'<tr><td>'+esc(x.id)+'</td><td>'+esc(x.name)+'</td><td>'+x.site_count+'</td></tr>').join('')+'</table>';tenantIds=t.items.map(x=>x.id)}else{$('shops').textContent='Your account is restricted to tenant '+me.tenant_id+'.';$('create-shop').classList.add('hidden');$('device-tenant').value=me.tenant_id;$('device-tenant').readOnly=true;tenantIds=[me.tenant_id]}if(me.role==='super_admin')$('device-tenant').readOnly=false;await loadSites();const lists=await Promise.all(tenantIds.map(id=>api('/admin/tenants/'+encodeURIComponent(id)+'/devices')));const rows=lists.flatMap(x=>x.items);$('devices').innerHTML=rows.length?'<table><tr><th>Device</th><th>Shop</th><th>Last heartbeat</th><th>Status</th><th>Action</th></tr>'+rows.map(x=>{const age=x.last_seen_at?Date.now()-Date.parse(x.last_seen_at):Infinity;const state=x.revoked?'Revoked':age<90000?'Online':x.last_seen_at?'Offline':'Waiting';return '<tr><td>'+esc(x.edge_id)+'</td><td>'+esc(x.site_id)+'</td><td>'+esc(x.last_seen_at||'Never received')+'</td><td>'+state+'</td><td>'+(!x.revoked?'<button class="secondary" onclick="revokeDevice(&quot;'+esc(x.id)+'&quot;)">Revoke</button>':'')+'</td></tr>'}).join('')+'</table>':'No devices provisioned yet.'}catch(e){$('login').classList.remove('hidden');$('login-error').textContent=e.message}}
+async function loadSites(){const tenant=$('device-tenant').value.trim();if(!tenant)return;$('device-site').innerHTML='<option value="">Loading shops…</option>';try{const data=await api('/admin/tenants/'+encodeURIComponent(tenant)+'/sites');$('device-site').innerHTML='<option value="">Select a shop</option>'+data.items.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name)+' ('+esc(x.id)+')</option>').join('')}catch(e){$('device-site').innerHTML='<option value="">Unable to load shops</option>'}}
 async function revokeDevice(id){if(!confirm('Revoke this device credential? The EXE will no longer be able to sync.'))return;try{await api('/admin/devices/'+encodeURIComponent(id)+'/revoke',{method:'POST'});await load()}catch(e){alert(e.message)}}
 async function addSite(){try{await api('/admin/tenants/'+encodeURIComponent($('new-site-tenant').value)+'/sites',{method:'POST',body:JSON.stringify({site_id:$('new-site-id').value,name:$('new-site-name').value})});alert('Shop added.');await load()}catch(e){alert(e.message)}}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
