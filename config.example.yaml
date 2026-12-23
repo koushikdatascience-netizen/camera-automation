@@ -51,6 +51,10 @@ cloud_sync:
   timeout_seconds: 10
   batch_size: 50
   interval_seconds: 15
+# Live camera previews are opt-in and are never enabled just by turning on cloud event sync.
+live_feed:
+  enabled: false
+  fps: 1.0
 alerts:
   whatsapp_enabled: false
   whatsapp_recipients:
