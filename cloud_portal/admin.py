@@ -420,7 +420,7 @@ button{border:0;border-radius:8px;padding:10px 14px;background:var(--blue);color
 .tablewrap{overflow:auto}.status{font-weight:700}.open{color:#b45309}.ack{color:#15803d}.hidden{display:none}
 @media(max-width:720px){.grid{grid-template-columns:1fr}}
 </style></head><body>
-<header><div><b>SNAPKEY VISION AI</b><div class="muted">Alerts centre</div></div><nav class="row"><a href="/portal/settings">Settings</a><a href="/portal/workers">Workers</a><a href="/portal/dashboard">Activity</a><button id="logout" class="secondary hidden" onclick="logout()">Sign out</button></nav></header>
+<header><div><b>SNAPKEY VISION AI</b><div class="muted">Alerts centre</div></div><nav class="row"><a href="/portal/settings">Settings</a><a href="/portal/workers">Workers</a><a href="/portal/live">Live Feeds</a><a href="/portal/dashboard">Activity</a><button id="logout" class="secondary hidden" onclick="logout()">Sign out</button></nav></header>
 <main><h1>Alerts & incidents</h1><p class="muted">Review alert events received from shop devices. Acknowledgement records that a manager has reviewed an item; it does not delete the event or local evidence.</p>
 <section id="login" class="card"><h2>Sign in</h2><div class="grid"><div><label>Email</label><input id="email" type="email" autocomplete="username"></div><div><label>Password</label><input id="password" type="password" autocomplete="current-password"></div></div><p style="margin-top:14px"><button onclick="login()">Sign in</button></p><p id="error" class="muted"></p></section>
 <section id="app" class="hidden">
@@ -458,7 +458,7 @@ button{border:0;border-radius:8px;padding:11px 16px;background:var(--blue);color
 .hidden{display:none}.notice{padding:12px;border-radius:9px;background:#eff6ff;color:#1e40af;font-size:13px}
 @media(max-width:680px){.grid{grid-template-columns:1fr}}
 </style></head><body>
-<header><div><b>SNAPKEY VISION AI</b><div class="muted">Worker directory</div></div><nav class="row"><a href="/portal/settings">Settings</a><a href="/portal/alerts">Alerts</a><a href="/portal/dashboard">Activity</a><button id="logout" class="secondary hidden" onclick="logout()">Sign out</button></nav></header>
+<header><div><b>SNAPKEY VISION AI</b><div class="muted">Worker directory</div></div><nav class="row"><a href="/portal/settings">Settings</a><a href="/portal/alerts">Alerts</a><a href="/portal/live">Live Feeds</a><a href="/portal/dashboard">Activity</a><button id="logout" class="secondary hidden" onclick="logout()">Sign out</button></nav></header>
 <main><h1>Workers</h1><p class="muted">Maintain the employee roster for each shop. Only basic worker details are stored in the cloud; biometric enrollment remains on the local device.</p>
 <section id="login" class="card"><h2>Sign in</h2><div class="grid"><div><label>Email</label><input id="email" type="email" autocomplete="username"></div><div><label>Password</label><input id="password" type="password" autocomplete="current-password"></div></div><p style="margin-top:14px"><button onclick="login()">Sign in</button></p><p id="error" class="muted"></p></section>
 <section id="app" class="hidden">
@@ -520,7 +520,7 @@ table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:12px;bor
 .notice{padding:12px;border-radius:9px;background:#eff6ff;color:#1e40af;font-size:13px}.hidden{display:none}
 @media(max-width:680px){.grid{grid-template-columns:1fr}.shell{padding:18px 14px}}
 </style></head><body>
-<header><div class="shell top"><div><div class="brand">SNAPKEY <span>VISION AI</span></div><div class="muted">Multi-shop control centre</div></div><div class="row"><a href="/portal/workers">Workers</a><a href="/portal/alerts">Alerts</a><a href="/portal/dashboard">Activity dashboard</a><button id="logout" class="secondary hidden" onclick="logout()">Sign out</button></div></div></header>
+<header><div class="shell top"><div><div class="brand">SNAPKEY <span>VISION AI</span></div><div class="muted">Multi-shop control centre</div></div><div class="row"><a href="/portal/workers">Workers</a><a href="/portal/alerts">Alerts</a><a href="/portal/live">Live Feeds</a><a href="/portal/dashboard">Activity dashboard</a><button id="logout" class="secondary hidden" onclick="logout()">Sign out</button></div></div></header>
 <main class="shell">
 <section id="login" class="card"><h1>Sign in</h1><p class="muted">Use your platform or shop administrator account.</p><div class="grid" style="margin:18px 0">
 <div><label>Email</label><input id="email" type="email" autocomplete="username"></div><div><label>Password</label><input id="password" type="password" autocomplete="current-password"></div></div><button onclick="login()">Sign in</button><p id="login-error" class="muted"></p></section>
