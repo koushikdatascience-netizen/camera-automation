@@ -1,4 +1,4 @@
-# SnapKey Vision AI Windows Installer Build Script
+# Evergreen Windows Installer Build Script
 
 param (
     [bool]$CleanBuild = $true
@@ -10,8 +10,8 @@ Set-Location $ProjectRoot
 
 $BuildScript = Join-Path $ProjectRoot "packaging\windows\build_windows.ps1"
 $InstallerScript = Join-Path $ProjectRoot "packaging\windows\CameraAutomationInstaller.iss"
-$ExpectedAppExe = Join-Path $ProjectRoot "dist\SnapKeyVisionAI\SnapKeyVisionAI.exe"
-$ExpectedInstaller = Join-Path $ProjectRoot "dist\installer\SnapKeyVisionAISetup.exe"
+$ExpectedAppExe = Join-Path $ProjectRoot "dist\Evergreen.exe"
+$ExpectedInstaller = Join-Path $ProjectRoot "dist\installer\EvergreenSetup.exe"
 
 Write-Host "Building application package..."
 & $BuildScript -CleanBuild $CleanBuild

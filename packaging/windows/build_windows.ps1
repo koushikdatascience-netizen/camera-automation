@@ -1,201 +1,60 @@
-# SnapKey Vision AI Windows Build Script
-# Fixed version for proper PyInstaller build
-
+# Build the manager-reviewable, single-file Windows executable.
 param (
-    [string]$BuildType = "onedir",  # "onedir" or "onefile" - configured in spec
     [string]$OutputDir = "dist",
-    [bool]$CleanBuild = $true,
-    [bool]$IncludeDebugSymbols = $false
+    [bool]$CleanBuild = $true
 )
 
-# Configuration
-$ProjectName = "SnapKeyVisionAI"
-$SpecFile = "packaging/windows/CameraAutomation.spec"
-# Ensure we're in the project root
-$ProjectRoot = $PSScriptRoot + "\..\.."
+$ErrorActionPreference = "Stop"
+$ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 Set-Location $ProjectRoot
 
-$RepoVenvPython = Join-Path $ProjectRoot ".venv311\Scripts\python.exe"
-if (Test-Path $RepoVenvPython) {
-    $PythonPath = $RepoVenvPython
-} else {
-    $PythonPath = "python"
+$PythonPath = Join-Path $ProjectRoot ".venv311\Scripts\python.exe"
+if (-not (Test-Path $PythonPath)) {
+    $PythonPath = (Get-Command python -ErrorAction Stop).Source
 }
 
-# Clean previous build if requested
+$ResolvedOutputDir = Join-Path $ProjectRoot $OutputDir
+$SpecFile = "packaging/windows/CameraAutomation.spec"
+$ExpectedExePath = Join-Path $ResolvedOutputDir "Evergreen.exe"
+
 if ($CleanBuild) {
-    Write-Host "Cleaning previous build..."
-    if (Test-Path "$OutputDir") {
-        Remove-Item "$OutputDir" -Recurse -Force
-    }
-    if (Test-Path "build") {
-        Remove-Item "build" -Recurse -Force
+    foreach ($Target in @($ResolvedOutputDir, (Join-Path $ProjectRoot "build"))) {
+        if (Test-Path -LiteralPath $Target) {
+            Remove-Item -LiteralPath $Target -Recurse -Force
+        }
     }
 }
+New-Item -ItemType Directory -Force -Path $ResolvedOutputDir | Out-Null
 
-# Create output directory
-if (-not (Test-Path "$OutputDir")) {
-    New-Item -ItemType Directory -Path "$OutputDir" | Out-Null
-}
-
-# Check if PyInstaller is available
-& $PythonPath -m pip show pyinstaller *> $null
+& $PythonPath -c "import PyInstaller"
 if ($LASTEXITCODE -ne 0) {
-    Write-Host "PyInstaller not found. Installing..."
-    & $PythonPath -m pip install pyinstaller
-    if ($LASTEXITCODE -ne 0) {
-        Write-Error "PyInstaller installation failed. Install it manually with: $PythonPath -m pip install pyinstaller"
-        exit $LASTEXITCODE
-    }
+    throw "PyInstaller is missing. Install the project requirements, then run this build again."
 }
 
-# Build the application using the spec file directly
-Write-Host "Building SnapKey Vision AI using PyInstaller spec file..."
-
-# Build command - use the spec file as the single source of truth
-$BuildArgs = @(
-    "--clean",
-    "--noconfirm"
-)
-
-try {
-    Write-Host "Running PyInstaller with spec file: $SpecFile"
-    & $PythonPath -m PyInstaller @BuildArgs $SpecFile
-
-    # Check exit code immediately
-    if ($LASTEXITCODE -ne 0) {
-        Write-Error "PyInstaller build failed with exit code $LASTEXITCODE"
-        exit $LASTEXITCODE
+$MissingSafetyModels = @()
+foreach ($ModelPath in @("models\fire_smoke_yolo26s.pt", "models\cigarette_yolo11m.pt", "models\inr_currency_yolov8n.pt")) {
+    if (-not (Test-Path -LiteralPath (Join-Path $ProjectRoot $ModelPath))) {
+        $MissingSafetyModels += $ModelPath
     }
-
-    Write-Host "Build completed."
-
-    # Verify the expected output exists
-    $ExpectedExePath = Join-Path $OutputDir "$ProjectName\SnapKeyVisionAI.exe"
-
-    if (Test-Path $ExpectedExePath) {
-        $ExeInfo = Get-Item $ExpectedExePath
-        $ExeSize = $ExeInfo.Length / 1MB
-        Write-Host "Build successful! Executable created at: $ExpectedExePath"
-        Write-Host "EXE size: $($ExeSize.ToString('F2')) MB"
-
-        $AppDistDir = Split-Path $ExpectedExePath -Parent
-        $InternalDir = Join-Path $AppDistDir "_internal"
-        $RequiredFiles = @(
-            (Join-Path $InternalDir "yolo11m.pt"),
-            (Join-Path $InternalDir "kaggle-model\scissors_yolo11m_960.pt"),
-            (Join-Path $InternalDir "config.example.yaml")
-        )
-
-        foreach ($RequiredFile in $RequiredFiles) {
-            if (-not (Test-Path $RequiredFile)) {
-                Write-Error "Build verification failed. Required packaged file missing: $RequiredFile"
-                exit 1
-            }
-        }
-        Write-Host "Verified bundled yolo11m.pt, scissors model, and default config."
-
-        # Create start/stop scripts inside the installable app folder
-        $StartScriptContent = @"
-@echo off
-SETLOCAL
-
-REM SnapKey Vision AI Start Script
-REM This script starts the SnapKey Vision AI application
-
-SET APP_DIR=%~dp0
-SET APP_NAME=SnapKeyVisionAI.exe
-SET AUTO_OPEN_BROWSER=1
-SET PORT=8091
-
-echo Starting SnapKey Vision AI...
-echo Application Directory: %APP_DIR%
-
-cd /d "%APP_DIR%"
-
-if exist "%APP_NAME%" (
-    start "" "%APP_NAME%"
-    echo SnapKey Vision AI started successfully.
-    echo Opening browser to setup page...
-    timeout /t 2 /nobreak >nul
-    start "" "http://127.0.0.1:8091/setup"
-) else (
-    echo Error: %APP_NAME% not found in %APP_DIR%
-    pause
-)
-
-ENDLOCAL
-"@
-
-        $StopScriptContent = @"
-@echo off
-SETLOCAL
-
-REM SnapKey Vision AI Stop Script
-REM This script stops the SnapKey Vision AI application
-
-echo Stopping SnapKey Vision AI...
-
-taskkill /f /im SnapKeyVisionAI.exe >nul 2>&1
-
-echo SnapKey Vision AI stopped.
-pause
-
-ENDLOCAL
-"@
-
-        # Write start/stop scripts
-        $StartScriptContent | Out-File -FilePath (Join-Path $AppDistDir "START_SNAPKEY_VISION_AI.bat") -Encoding ascii
-        $StopScriptContent | Out-File -FilePath (Join-Path $AppDistDir "STOP_SNAPKEY_VISION_AI.bat") -Encoding ascii
-
-        Write-Host "Created START_SNAPKEY_VISION_AI.bat and STOP_SNAPKEY_VISION_AI.bat in $AppDistDir"
-
-        # Create .env.example file if it doesn't exist
-        if (-not (Test-Path ".env.example")) {
-            $EnvExampleContent = @"
-# SnapKey Vision AI Configuration
-# Copy this file to .env and modify as needed
-
-# Server Configuration
-HOST=127.0.0.1
-PORT=8091
-
-# Data Directory (Windows)
-DATA_DIR=C:\ProgramData\SnapKeyVisionAI
-
-# Logging
-LOG_LEVEL=INFO
-
-# Feature Flags
-FACE_RECOGNITION_ENABLED=true
-ATTENDANCE_ENABLED=true
-UNKNOWN_DETECTION_ENABLED=true
-
-# Face Recognition Settings
-FACE_KNOWN_THRESHOLD=0.65
-FACE_REQUIRED_OBSERVATIONS=3
-
-# Unknown Person Settings
-UNKNOWN_CONFIRM_SECONDS=3
-
-# Auto-open browser on startup
-AUTO_OPEN_BROWSER=true
-
-# Debug mode
-DEBUG=false
-"@
-
-            $EnvExampleContent | Out-File -FilePath ".env.example" -Encoding utf8
-            Write-Host "Created .env.example file"
-        }
-
-        Write-Host "Build process completed successfully!"
-        exit 0
-    } else {
-        Write-Error "Build failed. Expected executable not found at: $ExpectedExePath"
-        exit 1
-    }
-} catch {
-    Write-Error "Build failed with error: $_"
-    exit 1
 }
+if ($MissingSafetyModels.Count -gt 0) {
+    Write-Warning "Building without these model files: $($MissingSafetyModels -join ', '). Corresponding local detection features will not run in this EXE."
+}
+
+Write-Host "Building the single-file Evergreen executable..."
+$PyInstallerArgs = @("-m", "PyInstaller", "--noconfirm", "--distpath", $ResolvedOutputDir, "--workpath", (Join-Path $ProjectRoot "build"), $SpecFile)
+if ($CleanBuild) {
+    $PyInstallerArgs = @("-m", "PyInstaller", "--clean", "--noconfirm", "--distpath", $ResolvedOutputDir, "--workpath", (Join-Path $ProjectRoot "build"), $SpecFile)
+}
+& $PythonPath @PyInstallerArgs
+if ($LASTEXITCODE -ne 0) {
+    throw "PyInstaller failed with exit code $LASTEXITCODE."
+}
+
+if (-not (Test-Path -LiteralPath $ExpectedExePath)) {
+    throw "Build completed without the expected executable: $ExpectedExePath"
+}
+
+$ExeInfo = Get-Item -LiteralPath $ExpectedExePath
+Write-Host "Single-file EXE ready: $ExpectedExePath"
+Write-Host ("Size: {0:N1} MB" -f ($ExeInfo.Length / 1MB))

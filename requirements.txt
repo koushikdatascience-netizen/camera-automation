@@ -10,7 +10,7 @@ requests>=2.32
 pytest>=8.0
 cryptography>=43.0
 # Production CV (install on deployment machine):
-ultralytics>=8.3
+ultralytics>=8.4.0
 insightface>=0.7.3
 onnxruntime>=1.18
 eval-type-backport>=0.4.0

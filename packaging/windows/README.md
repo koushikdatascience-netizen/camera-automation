@@ -1,107 +1,51 @@
-# SnapKey Vision AI Windows Client Installer
+# Evergreen single EXE review build
 
-This folder builds a professional Windows installer for client testing.
+The first delivery is one Windows executable for manager review and local testing. Cloud deployment stays out of this review step.
 
-The client should receive only:
+## Build machine
 
-```text
-SnapKeyVisionAISetup.exe
-```
-
-They should not need Git, source code, a Python install, or command-line clone steps.
-
-## Build Machine Requirements
-
-Install these only on your internal build PC:
-
-```text
-Python 3.11 64-bit
-Inno Setup 6
-```
-
-Then install Python dependencies once:
+Use a Windows x64 build machine with Python 3.11 and the app dependencies installed. PyInstaller is listed in `requirements.txt`.
 
 ```powershell
 cd "C:\path\to\camera-automation"
 py -3.11 -m venv .venv311
 .\.venv311\Scripts\python.exe -m pip install --upgrade pip
 .\.venv311\Scripts\python.exe -m pip install -r requirements.txt
+.\packaging\windows\build_windows.ps1
 ```
 
-Inno Setup 6:
+The build output is:
 
 ```text
-https://jrsoftware.org/isdl.php
+dist\Evergreen.exe
 ```
 
-## Build Final Installer
+Send this file to the manager for the first review. The EXE includes the Python runtime and installed application dependencies. It stores writable settings and local records under `C:\ProgramData\Evergreen` when run as a packaged app.
 
-Run from the project root:
+## Manager test flow
+
+1. Copy `Evergreen.exe` to a Windows x64 machine.
+2. Run it and allow the local app to start.
+3. Open `http://127.0.0.1:8091/setup` if the browser does not open automatically.
+4. Check the evergreen sidebar, add/save a camera, and test local preview.
+5. Confirm local-only status before cloud work starts.
+
+The app does not upload camera video by default. Cloud sync remains disabled unless explicitly configured and licensed.
+
+This manager-review build runs in local demo mode and does not require a license. It ignores an activation-required setting from an older saved config so that license expiry cannot block camera setup during review. Keep this review hook out of any production EXE; production builds should use the normal signed-license flow.
+
+## Model files
+
+The build script includes `models\fire_smoke_yolo26s.pt`, `models\cigarette_yolo11m.pt`, and `models\inr_currency_yolov8n.pt` when present. Those local models power fire, smoke, cigarette/bidi-like item, and visible Indian rupee note detection with tracked boxes, audible alerts, alert records, and 10-second clips. Detections need repeated evidence across recent frames before alerting. The weights are excluded from Git; see [model attributions and limits](../../models/ATTRIBUTION.md) for their sources and limitations. If weights are missing, the EXE still builds but the corresponding features will not run. The legacy general detector and scissors weights remain optional.
+
+## Optional installer
+
+If an installer is needed after the single EXE has passed review, install Inno Setup 6 and run:
 
 ```powershell
 .\packaging\windows\build_installer.ps1
 ```
 
-Output:
+The installer wraps the same `dist\Evergreen.exe` for easier installation. It is not needed for the manager's first test.
 
-```text
-dist\installer\SnapKeyVisionAISetup.exe
-```
-
-That single EXE is what you send to the client.
-
-## What The Installer Includes
-
-The installer packages:
-
-```text
-SnapKeyVisionAI.exe
-Python runtime packed by PyInstaller
-Ultralytics/YOLO dependencies from the build environment
-OpenCV, FastAPI, Uvicorn, InsightFace, ONNX Runtime
-Web UI files
-yolo11n.pt model
-Start/stop shortcuts
-```
-
-Persistent client data is stored outside the install folder:
-
-```text
-C:\ProgramData\SnapKeyVisionAI
-```
-
-This keeps database, evidence, snapshots, clips, and config writable without exposing a source checkout.
-
-## Client Install/Test Flow
-
-On the client machine:
-
-1. Run `SnapKeyVisionAISetup.exe`.
-2. Click Install.
-3. Launch **SnapKey Vision AI** from desktop/start menu.
-4. Browser opens:
-
-```text
-http://127.0.0.1:8091/setup
-```
-
-5. Add webcam/camera.
-6. Enable required features.
-7. Open Tracking and test bounding boxes/alerts.
-
-## Notes About Code Protection
-
-PyInstaller makes deployment professional, but it is not strong source-code protection. A technical user can still reverse engineer Python bytecode with enough effort.
-
-For stronger commercial protection later:
-
-```text
-Nuitka compiled build
-Code signing certificate
-License activation tied to machine code
-Server-side paid feature checks
-Model/config encryption
-Private cloud sync for paid deployments
-```
-
-For current client demos, this installer is the right next step because it removes Git/Python/source-code setup from the client workflow.
+PyInstaller packages the app but is not strong source-code protection. Code signing, model delivery, and production license/cloud configuration can be handled after the local review is accepted.

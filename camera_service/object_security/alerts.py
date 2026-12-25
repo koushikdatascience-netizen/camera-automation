@@ -95,3 +95,10 @@ class ObjectSecurityAlerter:
             self.last_error = None
         except Exception as exc:
             self.last_error = str(exc)
+
+    def stop_prefix(self, prefix: str) -> None:
+        """Stop active alarm loops for a camera or other key namespace."""
+        with self._lock:
+            for key in list(self._alarm_until):
+                if key.startswith(prefix):
+                    self._alarm_until[key] = 0.0

@@ -28,6 +28,8 @@ ALL_FEATURES = {
     "shoplifting",
     "shoplifting_detection",
     "object_security",
+    "money_detection",
+    "fire_detection",
     "cloud_sync",
     "alerts",
     "evidence_clips",

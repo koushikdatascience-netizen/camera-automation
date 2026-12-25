@@ -3,21 +3,21 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SnapKey Vision AI</title>
+    <title>Evergreen</title>
     <style>
         :root {
-            --ink: #14213d;
-            --muted: #64748b;
-            --line: #e2e8f0;
+            --ink: #17251d;
+            --muted: #66766b;
+            --line: #dce8de;
             --surface: #ffffff;
-            --soft: #f6f9fc;
-            --brand: #0f6fff;
-            --brand-dark: #0b3d91;
-            --cyan: #00bcd4;
-            --success: #16a34a;
+            --soft: #f3f7f2;
+            --brand: #1f6b45;
+            --brand-dark: #174d34;
+            --cyan: #78a876;
+            --success: #287a4b;
             --warning: #d97706;
             --danger: #dc2626;
-            --shadow: 0 18px 45px rgba(15, 35, 70, 0.08);
+            --shadow: 0 18px 45px rgba(24, 58, 37, 0.08);
         }
 
         * {
@@ -29,80 +29,84 @@
 
         body {
             min-height: 100vh;
-            background: linear-gradient(180deg, #f7fbff 0%, #eef5fb 100%);
+            background: linear-gradient(180deg, #f6f9f4 0%, #edf3eb 100%);
             color: var(--ink);
             line-height: 1.55;
         }
 
         .container {
-            max-width: 1360px;
-            margin: 0 auto;
-            padding: 24px;
+            max-width: 1600px;
+            margin: 0 0 0 264px;
+            padding: 30px;
         }
 
         header {
-            position: sticky;
-            top: 0;
+            position: fixed;
+            inset: 0 auto 0 0;
             z-index: 20;
-            background: rgba(255, 255, 255, 0.92);
-            border-bottom: 1px solid rgba(226, 232, 240, 0.9);
-            box-shadow: 0 8px 30px rgba(15, 35, 70, 0.06);
-            backdrop-filter: blur(14px);
+            width: 248px;
+            padding: 24px 16px;
+            background: #123b2a;
+            border-right: 1px solid rgba(255,255,255,.08);
+            box-shadow: 10px 0 35px rgba(17, 50, 34, .12);
         }
 
         .header-content {
             display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: 18px;
-            max-width: 1360px;
-            margin: 0 auto;
-            padding: 14px 24px;
+            flex-direction: column;
+            align-items: stretch;
+            gap: 30px;
+            height: 100%;
+            margin: 0;
+            padding: 0;
         }
 
         .brand-lockup {
             display: flex;
             align-items: center;
             gap: 12px;
-            min-width: 230px;
+            min-width: 0;
         }
 
         .brand-mark {
             width: 42px;
             height: 42px;
             border-radius: 8px;
-            background: linear-gradient(135deg, var(--brand), var(--cyan));
+            background: linear-gradient(135deg, #4b9b68, #a2c77f);
             color: white;
             display: grid;
             place-items: center;
             font-weight: 800;
-            box-shadow: 0 12px 24px rgba(15, 111, 255, 0.22);
+            box-shadow: 0 12px 24px rgba(0, 0, 0, 0.2);
         }
 
         h1 {
             font-size: 21px;
             font-weight: 750;
             letter-spacing: 0;
+            color: #f5fbf5;
         }
 
         .brand-subtitle {
-            color: var(--muted);
+            color: #a9c8b1;
             font-size: 12px;
             margin-top: -2px;
         }
 
         nav {
             display: flex;
-            gap: 6px;
-            overflow-x: auto;
-            padding-bottom: 2px;
+            flex: 1;
+            flex-direction: column;
+            gap: 5px;
+            overflow-y: auto;
+            padding: 2px 0;
         }
 
         nav a {
-            color: #334155;
+            color: #d3e4d7;
             text-decoration: none;
-            padding: 9px 12px;
-            border-radius: 8px;
+            padding: 11px 13px;
+            border-radius: 9px;
             font-size: 13px;
             font-weight: 650;
             white-space: nowrap;
@@ -110,24 +114,41 @@
         }
 
         nav a:hover, nav a.active {
-            background: #eaf3ff;
-            color: var(--brand-dark);
-            box-shadow: inset 0 0 0 1px rgba(15, 111, 255, 0.10);
+            background: #23563d;
+            color: #ffffff;
+            box-shadow: inset 3px 0 0 #9ac879;
         }
 
         .main-content {
             display: none;
             padding: 24px;
             background-color: var(--surface);
-            border: 1px solid rgba(226, 232, 240, 0.92);
+            border: 1px solid rgba(220, 232, 222, 0.92);
             border-radius: 8px;
             box-shadow: var(--shadow);
-            margin-top: 22px;
+            margin-top: 0;
+            border-radius: 14px;
         }
 
         .main-content.active {
             display: block;
         }
+
+        .feature-card {
+            align-items: flex-start;
+            gap: 12px;
+            padding: 14px 16px;
+            margin: 10px 0;
+            border: 1px solid var(--line);
+            border-radius: 12px;
+            background: linear-gradient(135deg, #f7fbf5, #eef6eb);
+        }
+
+        .feature-card input { margin-top: 4px; accent-color: var(--brand); }
+        .feature-card label { cursor: pointer; }
+        .feature-card strong { display: block; color: var(--ink); }
+        .feature-card small { margin-top: 3px; font-weight: 400; }
+        .detection-note { color: var(--muted); margin-top: 10px; }
 
         .section-header {
             display: flex;
@@ -147,7 +168,7 @@
 
         h3 {
             margin: 22px 0 12px;
-            color: #1e293b;
+            color: #25392a;
             font-size: 16px;
         }
 
@@ -175,14 +196,14 @@
         }
 
         .btn-primary {
-            background: linear-gradient(135deg, var(--brand), #0aa9d6);
+            background: linear-gradient(135deg, var(--brand), #438a5b);
             color: white;
-            box-shadow: 0 10px 20px rgba(15, 111, 255, 0.18);
+            box-shadow: 0 10px 20px rgba(31, 107, 69, 0.18);
         }
 
         .btn-secondary {
-            background-color: #f8fafc;
-            color: #334155;
+            background-color: #f5f8f4;
+            color: #34473a;
             border-color: var(--line);
         }
 
@@ -205,7 +226,7 @@
             margin-bottom: 6px;
             font-size: 13px;
             font-weight: 700;
-            color: #334155;
+            color: #34473a;
         }
 
         .form-control {
@@ -215,14 +236,14 @@
             border: 1px solid #cbd5e1;
             border-radius: 8px;
             background: white;
-            color: #0f172a;
+            color: #17251d;
             font-size: 14px;
             transition: border-color 0.2s, box-shadow 0.2s;
         }
 
         .form-control:focus {
             border-color: var(--brand);
-            box-shadow: 0 0 0 4px rgba(15, 111, 255, 0.10);
+            box-shadow: 0 0 0 4px rgba(31, 107, 69, 0.12);
             outline: none;
         }
 
@@ -231,7 +252,7 @@
             align-items: center;
             gap: 9px;
             margin-bottom: 10px;
-            color: #334155;
+            color: #34473a;
             font-weight: 650;
         }
 
@@ -266,8 +287,8 @@
         }
 
         .status-reconnecting {
-            background-color: #e0f2fe;
-            color: #075985;
+            background-color: #e2f0e6;
+            color: #245d3d;
         }
 
         .camera-card {
@@ -276,7 +297,7 @@
             border-radius: 8px;
             padding: 18px;
             margin-bottom: 14px;
-            box-shadow: 0 12px 30px rgba(15, 35, 70, 0.05);
+            box-shadow: 0 12px 30px rgba(24, 58, 37, 0.05);
             display: grid;
             grid-template-columns: minmax(0, 1fr) auto;
             gap: 16px;
@@ -318,13 +339,13 @@
         th, td {
             padding: 13px 14px;
             text-align: left;
-            border-bottom: 1px solid #edf2f7;
+            border-bottom: 1px solid #e8efe7;
             font-size: 13px;
             vertical-align: middle;
         }
 
         th {
-            background-color: #f8fafc;
+            background-color: #f5f8f4;
             font-weight: 800;
             color: #475569;
             text-transform: uppercase;
@@ -332,7 +353,7 @@
         }
 
         tr:hover {
-            background-color: #f8fbff;
+            background-color: #f6f9f4;
         }
 
         .person-photo, .person-photo-placeholder {
@@ -344,14 +365,14 @@
         .person-photo {
             object-fit: cover;
             border: 1px solid var(--line);
-            background-color: #f8fafc;
+            background-color: #f5f8f4;
             display: block;
         }
 
         .person-photo-placeholder {
             border: 1px dashed #94a3b8;
             color: #64748b;
-            background-color: #f8fafc;
+            background-color: #f5f8f4;
             display: flex;
             align-items: center;
             justify-content: center;
@@ -369,8 +390,13 @@
             max-height: 460px;
             border: 1px solid var(--line);
             border-radius: 8px;
-            box-shadow: 0 14px 30px rgba(15, 35, 70, 0.08);
+            box-shadow: 0 14px 30px rgba(24, 58, 37, 0.08);
         }
+
+        .drawer-roi-editor { position: relative; display: inline-block; max-width: 100%; line-height: 0; }
+        #drawer-roi-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+        .roi-controls { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+        #drawer-roi-status { color: var(--muted); font-size: 13px; }
 
         .test-result {
             margin-top: 15px;
@@ -427,7 +453,7 @@
         }
 
         .status-item {
-            background: linear-gradient(180deg, #ffffff, #f8fbff);
+            background: linear-gradient(180deg, #ffffff, #f5f8f3);
             border: 1px solid var(--line);
             padding: 16px;
             border-radius: 8px;
@@ -472,7 +498,7 @@
         }
 
         #camera-form, #person-form-panel {
-            background: #f8fbff;
+            background: #f5f8f3;
             border: 1px solid var(--line);
             border-radius: 8px;
             padding: 18px;
@@ -480,14 +506,30 @@
         }
 
         @media (max-width: 900px) {
+            header {
+                position: sticky;
+                inset: 0 0 auto;
+                width: 100%;
+                height: auto;
+                padding: 12px 16px 10px;
+                border-right: 0;
+                border-bottom: 1px solid rgba(255,255,255,.08);
+            }
+
             .header-content, .form-row, .camera-card {
                 flex-direction: column;
                 display: flex;
                 align-items: stretch;
             }
 
+            .header-content { gap: 12px; }
+
             nav {
                 width: 100%;
+                flex-direction: row;
+                overflow-x: auto;
+                overflow-y: hidden;
+                padding-bottom: 3px;
             }
 
             .camera-actions {
@@ -496,8 +538,15 @@
             }
 
             .container {
+                margin: 0;
                 padding: 16px;
             }
+
+            .main-content { padding: 18px; }
+        }
+
+        @media (min-width: 901px) {
+            .main-content { min-height: calc(100vh - 60px); }
         }
     </style>
 </head>
@@ -505,20 +554,16 @@
     <header>
         <div class="header-content">
             <div class="brand-lockup">
-                <div class="brand-mark">SK</div>
+                <div class="brand-mark">E</div>
                 <div>
-                    <h1>SnapKey Vision AI</h1>
-                    <div class="brand-subtitle">Edge security and retail intelligence</div>
+                    <h1>Evergreen</h1>
+                    <div class="brand-subtitle">Local camera safety</div>
                 </div>
             </div>
             <nav>
-                <a href="#" class="active" data-section="system">System Status</a>
+                <a href="#" class="active" data-section="system">Overview</a>
                 <a href="#" data-section="cameras">Cameras</a>
-                <a href="#" data-section="personnel">Personnel</a>
-                <a href="#" data-section="attendance">Attendance</a>
-                <a href="#" data-section="objectSecurity">Object Security Test</a>
-                <a href="#" data-section="security">Security Alerts</a>
-                <a href="#" data-section="unknown">Unknown Persons</a>
+                <a href="#" data-section="security">Detection Alerts</a>
             </nav>
         </div>
     </header>
@@ -529,7 +574,7 @@
         <!-- System Status Section -->
         <div id="system-section" class="main-content active">
             <div class="section-header">
-                <h2 class="section-title">System Status</h2>
+                <h2 class="section-title">Evergreen overview</h2>
             </div>
 
             <div class="system-status">
@@ -550,32 +595,8 @@
                     <p id="online-cameras">0</p>
                 </div>
                 <div class="status-item">
-                    <h3>Active Personnel</h3>
-                    <p id="active-personnel">0</p>
-                </div>
-                <div class="status-item">
-                    <h3>Unknown Incidents Today</h3>
-                    <p id="unknown-incidents">0</p>
-                </div>
-                <div class="status-item">
-                    <h3>Edge Agent</h3>
-                    <p id="edge-id">Loading...</p>
-                </div>
-                <div class="status-item">
-                    <h3>Cloud Sync</h3>
-                    <p id="cloud-sync-status">Loading...</p>
-                </div>
-                <div class="status-item">
-                    <h3>Queued Events</h3>
-                    <p id="queued-events">0</p>
-                </div>
-                <div class="status-item">
-                    <h3>Activation</h3>
-                    <p id="license-status">Loading...</p>
-                </div>
-                <div class="status-item">
-                    <h3>Machine Code</h3>
-                    <p id="machine-code">Loading...</p>
+                    <h3>Operation mode</h3>
+                    <p id="cloud-sync-status">Local only</p>
                 </div>
             </div>
         </div>
@@ -612,19 +633,13 @@
                     </div>
 
                     <div class="form-group">
-                        <label for="camera-role">Camera Role</label>
-                        <select id="camera-role" class="form-control">
-                            <option value="ENTRANCE_EXIT">Entrance / Exit</option>
-                            <option value="GENERAL">General</option>
-                            <option value="SECURITY">Security</option>
-                            <option value="SHOPLIFTING">Shoplifting</option>
-                        </select>
+                        <small>Choose what this camera should watch for below. Camera role is set automatically.</small>
                     </div>
 
                     <div class="form-row">
                         <div class="form-col">
                             <div class="form-group">
-                                <label for="camera-zone">Camera Zone</label>
+                                <label for="camera-zone">Camera area</label>
                                 <select id="camera-zone" class="form-control">
                                     <option value="inside">Inside</option>
                                     <option value="outside">Outside</option>
@@ -640,27 +655,16 @@
                     </div>
 
                     <div class="form-group">
-                        <label>Features</label>
-                        <div class="checkbox-group">
-                            <input type="checkbox" id="feature-attendance" checked>
-                            <label for="feature-attendance">Attendance</label>
+                        <label>Detection options</label>
+                        <div class="checkbox-group feature-card">
+                            <input type="checkbox" id="feature-money-detection">
+                            <label for="feature-money-detection"><strong>Money detection</strong><small>Detect visible Indian rupee notes and flag them for review.</small></label>
                         </div>
-                        <div class="checkbox-group">
-                            <input type="checkbox" id="feature-face-recognition" checked>
-                            <label for="feature-face-recognition">Face Recognition</label>
+                        <div class="checkbox-group feature-card">
+                            <input type="checkbox" id="feature-fire-detection">
+                            <label for="feature-fire-detection"><strong>Fire, smoke &amp; smoking detection</strong><small>Track fire, smoke, and cigarette or bidi-like items on this camera.</small></label>
                         </div>
-                        <div class="checkbox-group">
-                            <input type="checkbox" id="feature-unknown-detection" checked>
-                            <label for="feature-unknown-detection">Unknown Person Detection</label>
-                        </div>
-                        <div class="checkbox-group">
-                            <input type="checkbox" id="feature-shoplifting">
-                            <label for="feature-shoplifting">Shoplifting</label>
-                        </div>
-                        <div class="checkbox-group">
-                            <input type="checkbox" id="feature-object-security">
-                            <label for="feature-object-security">Object Security</label>
-                        </div>
+                        <small class="detection-note">Money detection runs only inside the drawer rectangle you mark below. Fire, smoke, and cigarette/bidi checks continue across the full camera view.</small>
                     </div>
 
                     <div class="form-group">
@@ -704,7 +708,15 @@
 
                     <div class="preview-container" id="preview-container" style="display: none;">
                         <h4>Camera Preview</h4>
-                        <img id="camera-preview" class="preview-image" alt="Camera Preview">
+                        <div class="drawer-roi-editor">
+                            <img id="camera-preview" class="preview-image" alt="Camera Preview">
+                            <canvas id="drawer-roi-canvas" aria-label="Drag to mark the cash drawer area"></canvas>
+                        </div>
+                        <div class="roi-controls">
+                            <button type="button" class="btn btn-secondary" id="mark-drawer-roi-btn">Mark drawer area</button>
+                            <button type="button" class="btn btn-secondary" id="clear-drawer-roi-btn">Clear area</button>
+                            <span id="drawer-roi-status">Money detection checks only this marked rectangle.</span>
+                        </div>
                     </div>
 
                     <div class="form-group">
@@ -716,6 +728,7 @@
 
             <div id="camera-list">
                 <h3>Configured Cameras</h3>
+                <small class="detection-note">Manual alerts: press Ctrl+1, then F for fire or M for cash lifting/pocketing on the first camera listed; use Ctrl+2 for the second camera. The alert saves a timestamped snapshot and 10-second clip.</small>
                 <div id="cameras-container"></div>
             </div>
         </div>
@@ -1054,6 +1067,86 @@
         // API Base URL
         const API_BASE = '/api/v1';
         let editingCameraId = null;
+        let cashDrawerRoi = null;
+        let drawerRoiDrawing = false;
+        let drawerRoiStart = null;
+        const drawerRoiCanvas = document.getElementById('drawer-roi-canvas');
+        const cameraPreview = document.getElementById('camera-preview');
+
+        function drawDrawerRoi() {
+            if (!drawerRoiCanvas || !cameraPreview) return;
+            const dpr = window.devicePixelRatio || 1;
+            const width = cameraPreview.clientWidth;
+            const height = cameraPreview.clientHeight;
+            if (!width || !height) return;
+            if (drawerRoiCanvas.width !== Math.round(width * dpr) || drawerRoiCanvas.height !== Math.round(height * dpr)) {
+                drawerRoiCanvas.width = Math.round(width * dpr);
+                drawerRoiCanvas.height = Math.round(height * dpr);
+            }
+            const context = drawerRoiCanvas.getContext('2d');
+            context.setTransform(dpr, 0, 0, dpr, 0, 0);
+            context.clearRect(0, 0, width, height);
+            if (!cashDrawerRoi) return;
+            const [x1, y1, x2, y2] = cashDrawerRoi;
+            context.fillStyle = 'rgba(40, 170, 95, 0.22)';
+            context.strokeStyle = '#2a9d61';
+            context.lineWidth = 3;
+            context.fillRect(x1 * width, y1 * height, (x2 - x1) * width, (y2 - y1) * height);
+            context.strokeRect(x1 * width, y1 * height, (x2 - x1) * width, (y2 - y1) * height);
+        }
+
+        function drawerRoiPoint(event) {
+            const rect = drawerRoiCanvas.getBoundingClientRect();
+            return [Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)),
+                Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height))];
+        }
+
+        cameraPreview.addEventListener('load', drawDrawerRoi);
+        window.addEventListener('resize', drawDrawerRoi);
+        document.getElementById('mark-drawer-roi-btn').addEventListener('click', () => {
+            if (!cameraPreview.naturalWidth) {
+                alert('Test the camera connection first to load a preview.');
+                return;
+            }
+            drawerRoiDrawing = true;
+            drawerRoiCanvas.style.pointerEvents = 'auto';
+            drawerRoiCanvas.style.cursor = 'crosshair';
+            document.getElementById('drawer-roi-status').textContent = 'Drag over the cash drawer to mark its detection area.';
+        });
+        document.getElementById('clear-drawer-roi-btn').addEventListener('click', () => {
+            cashDrawerRoi = null;
+            drawerRoiDrawing = false;
+            drawerRoiCanvas.style.pointerEvents = 'none';
+            document.getElementById('drawer-roi-status').textContent = 'No drawer area selected.';
+            drawDrawerRoi();
+        });
+        drawerRoiCanvas.addEventListener('pointerdown', (event) => {
+            if (!drawerRoiDrawing) return;
+            drawerRoiStart = drawerRoiPoint(event);
+            cashDrawerRoi = [drawerRoiStart[0], drawerRoiStart[1], drawerRoiStart[0], drawerRoiStart[1]];
+            drawerRoiCanvas.setPointerCapture(event.pointerId);
+            drawDrawerRoi();
+        });
+        drawerRoiCanvas.addEventListener('pointermove', (event) => {
+            if (!drawerRoiDrawing || !drawerRoiStart) return;
+            const point = drawerRoiPoint(event);
+            cashDrawerRoi = [Math.min(drawerRoiStart[0], point[0]), Math.min(drawerRoiStart[1], point[1]),
+                Math.max(drawerRoiStart[0], point[0]), Math.max(drawerRoiStart[1], point[1])];
+            drawDrawerRoi();
+        });
+        drawerRoiCanvas.addEventListener('pointerup', () => {
+            if (!drawerRoiDrawing || !drawerRoiStart) return;
+            drawerRoiStart = null;
+            drawerRoiDrawing = false;
+            drawerRoiCanvas.style.pointerEvents = 'none';
+            if (cashDrawerRoi && cashDrawerRoi[2] - cashDrawerRoi[0] >= 0.01 && cashDrawerRoi[3] - cashDrawerRoi[1] >= 0.01) {
+                document.getElementById('drawer-roi-status').textContent = 'Drawer area selected. Money detection will run only inside it.';
+            } else {
+                cashDrawerRoi = null;
+                document.getElementById('drawer-roi-status').textContent = 'That area was too small. Drag a larger rectangle.';
+            }
+            drawDrawerRoi();
+        });
         let editingPersonId = null;
         let seenOpenSecurityAlertIds = new Set();
 
@@ -1116,6 +1209,26 @@
             }
         }
 
+        function describeCameraSaveError(status, payload) {
+            const detail = payload && payload.detail !== undefined ? payload.detail : payload;
+            if (detail && typeof detail === 'object') {
+                const license = detail.license || {};
+                const message = detail.message || license.reason || 'The camera could not be saved.';
+                if (status === 402 && license.mode === 'expired') {
+                    const expiry = license.expires_at ? ` It expired on ${license.expires_at}.` : '';
+                    return `Camera save blocked: the license has expired.${expiry} Renew or activate this edge to save camera changes. Machine code: ${license.machine_code || 'see System Overview'}.`;
+                }
+                if (status === 402 && license.mode === 'limited') {
+                    return `Camera save blocked: ${message} Activate this edge to continue. Machine code: ${license.machine_code || 'see System Overview'}.`;
+                }
+                if (Array.isArray(detail.features) && detail.features.length) {
+                    return `${message} Not licensed: ${detail.features.join(', ')}.`;
+                }
+                return message;
+            }
+            return String(detail || `Request failed (${status}).`);
+        }
+
         // System Status
         async function loadSystemStatus() {
             try {
@@ -1137,21 +1250,7 @@
                 document.getElementById('online-cameras').textContent = camerasData.items.filter(camera => camera.status && camera.status.online).length;
 
                 // Load personnel count
-                const personnelResponse = await fetch(`${API_BASE}/personnel`);
-                const personnelData = await personnelResponse.json();
-                document.getElementById('active-personnel').textContent = personnelData.items.length;
-
-                const edgeResponse = await fetch(`${API_BASE}/edge/status`);
-                const edgeData = await edgeResponse.json();
-                document.getElementById('edge-id').textContent = `${edgeData.edge.edge_id} / ${edgeData.edge.site_id}`;
-                document.getElementById('cloud-sync-status').textContent = edgeData.cloud_sync_enabled ? 'Enabled' : 'Local only';
-                document.getElementById('cloud-sync-status').className = edgeData.cloud_sync_enabled ? 'status-ok' : 'status-warning';
-                document.getElementById('queued-events').textContent = edgeData.queue.counts.PENDING || 0;
-                document.getElementById('license-status').textContent = edgeData.license.active ? `${edgeData.license.mode} (${edgeData.license.plan})` : 'Activation required';
-                document.getElementById('license-status').className = edgeData.license.active ? 'status-ok' : 'status-error';
-                document.getElementById('machine-code').textContent = edgeData.license.machine_code;
-
-                await refreshUnknownAlert();
+                document.getElementById('cloud-sync-status').textContent = 'Local only';
 
             } catch (error) {
                 console.error('Error loading system status:', error);
@@ -1175,9 +1274,12 @@
                     && item.event_time
                     && new Date(item.event_time).getTime() >= recentCutoff
                 );
-                const openSecurityAlerts = (securityData.items || []).filter(item => item.status === 'OPEN');
+                const openSecurityAlerts = (securityData.items || []).filter(item =>
+                    item.status === 'OPEN' && !String(item.alert_type || '').startsWith('MANUAL_')
+                );
 
-                document.getElementById('unknown-incidents').textContent = openIncidents.length + alertEvents.length + openSecurityAlerts.length;
+                const unknownCounter = document.getElementById('unknown-incidents');
+                if (unknownCounter) unknownCounter.textContent = openIncidents.length + alertEvents.length + openSecurityAlerts.length;
 
                 const newOpenAlerts = openSecurityAlerts.filter(item => !seenOpenSecurityAlertIds.has(item.id));
                 if (newOpenAlerts.length) {
@@ -1289,15 +1391,16 @@
                     const streamBtn = document.createElement('button');
                     streamBtn.className = 'btn btn-primary';
                     streamBtn.textContent = 'LIVE';
+                    const streamWindowName = `evergreen-camera-${camera.camera_id}`;
                     streamBtn.addEventListener('click', () => {
-                        window.open(`${API_BASE}/cameras/${encodeURIComponent(camera.camera_id)}/stream`, '_blank');
+                        window.open(`${API_BASE}/cameras/${encodeURIComponent(camera.camera_id)}/stream`, streamWindowName);
                     });
 
                     const trackingBtn = document.createElement('button');
                     trackingBtn.className = 'btn btn-primary';
                     trackingBtn.textContent = 'TRACKING';
                     trackingBtn.addEventListener('click', () => {
-                        window.open(`${API_BASE}/cameras/${encodeURIComponent(camera.camera_id)}/tracking-stream`, '_blank');
+                        window.open(`${API_BASE}/cameras/${encodeURIComponent(camera.camera_id)}/tracking-stream`, streamWindowName);
                     });
 
                     const editBtn = document.createElement('button');
@@ -1332,12 +1435,22 @@
         // Add Camera Form
         document.getElementById('add-camera-btn').addEventListener('click', () => {
             editingCameraId = null;
+            cashDrawerRoi = null;
+            drawerRoiDrawing = false;
             document.getElementById('camera-setup-form').reset();
             document.getElementById('camera-id').disabled = false;
             document.getElementById('test-result').innerHTML = '';
             document.getElementById('preview-container').style.display = 'none';
+            document.getElementById('drawer-roi-status').textContent = 'Money detection checks only this marked rectangle.';
+            drawDrawerRoi();
             document.getElementById('camera-form').style.display = 'block';
             document.getElementById('camera-list').style.display = 'none';
+        });
+
+        document.getElementById('rtsp-url').addEventListener('change', () => {
+            cashDrawerRoi = null;
+            document.getElementById('preview-container').style.display = 'none';
+            document.getElementById('drawer-roi-status').textContent = 'Test the new camera source, then mark its drawer area.';
         });
 
         document.getElementById('cancel-camera-btn').addEventListener('click', () => {
@@ -1417,27 +1530,35 @@
         document.getElementById('camera-setup-form').addEventListener('submit', async (e) => {
             e.preventDefault();
 
+            if (document.getElementById('feature-money-detection').checked && !cashDrawerRoi) {
+                alert('Test the camera connection and mark the cash drawer rectangle before enabling money detection.');
+                return;
+            }
+
             const cameraData = {
                 camera_id: document.getElementById('camera-id').value.trim(),
                 name: document.getElementById('camera-name').value.trim(),
                 source_type: 'rtsp',
                 rtsp_url: document.getElementById('rtsp-url').value.trim(),
                 enabled: true,
-                camera_role: document.getElementById('camera-role').value,
+                camera_role: 'GENERAL',
                 camera_zone: document.getElementById('camera-zone').value,
                 crowd_threshold: Number(document.getElementById('crowd-threshold').value || 10),
                 tracking_fps: Number(document.getElementById('tracking-fps').value || 3),
                 tracking_imgsz: Number(document.getElementById('tracking-imgsz').value || 384),
                 tracking_quality: Number(document.getElementById('tracking-quality').value || 65),
                 tracking_mode: document.getElementById('tracking-mode').value,
+                cash_drawer_roi: cashDrawerRoi,
                 features: {
-                    attendance: document.getElementById('feature-attendance').checked,
-                    face_recognition: document.getElementById('feature-face-recognition').checked,
-                    unknown_detection: document.getElementById('feature-unknown-detection').checked,
-                    unknown_person_detection: document.getElementById('feature-unknown-detection').checked,
-                    shoplifting: document.getElementById('feature-shoplifting').checked,
-                    shoplifting_detection: document.getElementById('feature-shoplifting').checked,
-                    object_security: document.getElementById('feature-object-security').checked
+                    attendance: false,
+                    face_recognition: false,
+                    unknown_detection: false,
+                    unknown_person_detection: false,
+                    shoplifting: false,
+                    shoplifting_detection: false,
+                    object_security: false,
+                    money_detection: document.getElementById('feature-money-detection').checked,
+                    fire_detection: document.getElementById('feature-fire-detection').checked
                 }
             };
 
@@ -1457,13 +1578,13 @@
                         source_type: cameraData.source_type,
                         rtsp_url: cameraData.rtsp_url,
                         enabled: cameraData.enabled,
-                        camera_role: cameraData.camera_role,
                         camera_zone: cameraData.camera_zone,
                         crowd_threshold: cameraData.crowd_threshold,
                         tracking_fps: cameraData.tracking_fps,
                         tracking_imgsz: cameraData.tracking_imgsz,
                         tracking_quality: cameraData.tracking_quality,
                         tracking_mode: cameraData.tracking_mode,
+                        cash_drawer_roi: cameraData.cash_drawer_roi,
                         features: cameraData.features
                     } : cameraData)
                 });
@@ -1477,12 +1598,14 @@
                     document.getElementById('camera-setup-form').reset();
                     loadCameras();
                 } else {
-                    const error = await response.json();
-                    alert('Error saving camera: ' + (error.detail || 'Unknown error'));
+                    const responseText = await response.text().catch(() => '');
+                    let error = { detail: responseText };
+                    try { error = JSON.parse(responseText); } catch (_) {}
+                    alert(describeCameraSaveError(response.status, error));
                 }
             } catch (error) {
                 console.error('Error saving camera:', error);
-                alert('Error saving camera: ' + error.message);
+                alert(`Could not reach Evergreen. Check that the app is running, then try again. ${error.message || ''}`);
             }
         });
 
@@ -1510,23 +1633,24 @@
                 }
                 const fullCamera = await response.json();
                 editingCameraId = fullCamera.camera_id;
+                cashDrawerRoi = fullCamera.cash_drawer_roi || null;
+                drawerRoiDrawing = false;
 
                 document.getElementById('camera-id').value = fullCamera.camera_id;
                 document.getElementById('camera-id').disabled = true;
                 document.getElementById('camera-name').value = fullCamera.name || '';
                 document.getElementById('rtsp-url').value = fullCamera.rtsp_url || '';
-                document.getElementById('camera-role').value = fullCamera.camera_role || 'GENERAL';
                 document.getElementById('camera-zone').value = fullCamera.camera_zone || 'inside';
                 document.getElementById('crowd-threshold').value = fullCamera.crowd_threshold || 10;
                 document.getElementById('tracking-fps').value = fullCamera.tracking_fps || 3;
                 document.getElementById('tracking-imgsz').value = fullCamera.tracking_imgsz || 384;
                 document.getElementById('tracking-quality').value = fullCamera.tracking_quality || 65;
                 document.getElementById('tracking-mode').value = fullCamera.tracking_mode || 'detect';
-                document.getElementById('feature-attendance').checked = !!(fullCamera.features && fullCamera.features.attendance);
-                document.getElementById('feature-face-recognition').checked = !!(fullCamera.features && fullCamera.features.face_recognition);
-                document.getElementById('feature-unknown-detection').checked = !!(fullCamera.features && fullCamera.features.unknown_detection);
-                document.getElementById('feature-shoplifting').checked = !!(fullCamera.features && fullCamera.features.shoplifting);
-                document.getElementById('feature-object-security').checked = !!(fullCamera.features && fullCamera.features.object_security);
+                document.getElementById('feature-money-detection').checked = !!(fullCamera.features && fullCamera.features.money_detection);
+                document.getElementById('feature-fire-detection').checked = !!(fullCamera.features && fullCamera.features.fire_detection);
+                document.getElementById('drawer-roi-status').textContent = cashDrawerRoi
+                    ? 'Saved drawer area loaded. Test the camera to view or adjust it.'
+                    : 'Test the camera connection, then mark the drawer area for money detection.';
                 document.getElementById('test-result').innerHTML = '';
                 document.getElementById('preview-container').style.display = 'none';
                 document.getElementById('camera-form').style.display = 'block';
@@ -2129,8 +2253,11 @@
                 const data = await response.json();
                 const list = document.getElementById('security-alerts-list');
                 list.innerHTML = '';
+                const visibleAlerts = (data.items || []).filter(item =>
+                    !String(item.alert_type || '').startsWith('MANUAL_')
+                );
 
-                data.items.forEach(alertItem => {
+                visibleAlerts.forEach(alertItem => {
                     const row = document.createElement('tr');
 
                     const snapshotCell = document.createElement('td');
@@ -2191,6 +2318,14 @@
                     row.appendChild(actionsCell);
                     list.appendChild(row);
                 });
+                if (visibleAlerts.length === 0) {
+                    const row = document.createElement('tr');
+                    const cell = document.createElement('td');
+                    cell.colSpan = 8;
+                    cell.textContent = 'No automatic detection alerts yet.';
+                    row.appendChild(cell);
+                    list.appendChild(row);
+                }
             } catch (error) {
                 console.error('Error loading security alerts:', error);
             }

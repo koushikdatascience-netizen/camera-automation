@@ -1,21 +1,35 @@
-﻿# SnapKey Vision AI PyInstaller spec.
-# Keep this build in ONEDIR mode because AI/CV dependencies are large.
+# Evergreen PyInstaller spec.
+# Bundle the runtime and available model assets into one manager-test EXE.
 
-from PyInstaller.utils.hooks import collect_all, collect_submodules
+from pathlib import Path
+import sysconfig
+from PyInstaller.utils.hooks import collect_submodules
 
 
 block_cipher = None
+project_root = Path(SPECPATH).resolve().parents[1]
 
 datas = [
     ("../../camera_service/web/setup.html", "camera_service/web"),
     ("../../camera_service/web/favicon.ico", "camera_service/web"),
     ("../../camera_service/web/static", "camera_service/web/static"),
-    ("../../assets/brand", "assets/brand"),
     ("../../config.example.yaml", "."),
-    ("../../yolo11m.pt", "."),
-    ("../../kaggle-model/scissors_yolo11m_960.pt", "kaggle-model"),
 ]
+for source, destination in [
+    (project_root / "yolo11m.pt", "."),
+    (project_root / "kaggle-model" / "scissors_yolo11m_960.pt", "kaggle-model"),
+    (project_root / "models" / "fire_smoke_yolo26s.pt", "models"),
+    (project_root / "models" / "cigarette_yolo11m.pt", "models"),
+    (project_root / "models" / "inr_currency_yolov8n.pt", "models"),
+]:
+    if source.is_file():
+        datas.append((str(source), destination))
 binaries = []
+# Recent torchvision wheels use a stable-ABI extension name that PyInstaller's
+# default hook may not discover. Ultralytics needs its registered torchvision::nms op.
+torchvision_extension = Path(sysconfig.get_paths()["purelib"]) / "torchvision" / "_C_stable.pyd"
+if torchvision_extension.is_file():
+    binaries.append((str(torchvision_extension), "torchvision"))
 hiddenimports = [
     "camera_service.api",
     "uvicorn",
@@ -29,13 +43,13 @@ hiddenimports = [
     "uvicorn.protocols.websockets.auto",
     "uvicorn.lifespan",
     "uvicorn.lifespan.on",
+    "ultralytics",
+    "insightface.app",
+    "onnxruntime.capi.onnxruntime_pybind11_state",
 ]
 
-for package_name in ("insightface", "onnxruntime", "ultralytics", "torch"):
-    package_datas, package_binaries, package_hiddenimports = collect_all(package_name)
-    datas += package_datas
-    binaries += package_binaries
-    hiddenimports += package_hiddenimports
+for package_name in ("insightface.app", "insightface.model_zoo", "insightface.utils"):
+    hiddenimports += collect_submodules(package_name)
 
 hiddenimports += collect_submodules("camera_service")
 
@@ -47,7 +61,7 @@ a = Analysis(
     datas=datas,
     hiddenimports=hiddenimports,
     hookspath=[],
-    runtime_hooks=[],
+    runtime_hooks=["packaging/windows/review_mode_hook.py"],
     excludes=[
         "tkinter",
         "tkinter.constants",
@@ -88,23 +102,14 @@ pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
 exe = EXE(
     pyz,
     a.scripts,
-    [],
-    exclude_binaries=True,
-    name="SnapKeyVisionAI",
-    debug=False,
-    bootloader_ignore_signals=False,
-    strip=False,
-    upx=True,
-    console=True,
-    icon="../../assets/brand/app.ico",
-)
-
-coll = COLLECT(
-    exe,
     a.binaries,
     a.zipfiles,
     a.datas,
+    exclude_binaries=False,
+    name="Evergreen",
+    debug=False,
+    bootloader_ignore_signals=False,
     strip=False,
-    upx=True,
-    name="SnapKeyVisionAI",
+    upx=False,
+    console=True,
 )

@@ -8,6 +8,7 @@ import webbrowser
 import uvicorn
 
 from camera_service.api import app
+from camera_service.hotkeys import ManualAlertHotkeys
 
 
 def env_bool(name: str, default: bool = True) -> bool:
@@ -55,8 +56,10 @@ def main() -> None:
     host = os.environ.get("HOST", "127.0.0.1")
     port = int(os.environ.get("PORT", "8091"))
     log_level = os.environ.get("LOG_LEVEL", "info").lower()
+    hotkey_host = "127.0.0.1" if host in {"0.0.0.0", "::"} else host
+    ManualAlertHotkeys(hotkey_host, port).start()
 
-    print(f"Starting SnapKey Vision AI on http://{host}:{port}")
+    print(f"Starting Evergreen on http://{host}:{port}")
 
     if env_bool("AUTO_OPEN_BROWSER", True):
         browser_thread = threading.Thread(

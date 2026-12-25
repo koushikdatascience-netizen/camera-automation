@@ -41,6 +41,8 @@ class CameraFeatures(BaseModel):
     shoplifting: bool = False
     shoplifting_detection: bool = False
     object_security: bool = False
+    money_detection: bool = False
+    fire_detection: bool = False
 
     @property
     def unknown_enabled(self) -> bool:
@@ -63,6 +65,7 @@ class CameraConfig(BaseModel):
     tracking_imgsz: int = 384
     tracking_quality: int = 65
     tracking_mode: str = "detect"
+    cash_drawer_roi: tuple[float, float, float, float] | None = None
     features: CameraFeatures = Field(default_factory=CameraFeatures)
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     updated_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
@@ -91,6 +94,8 @@ class CameraManager:
         self._track_identity_cache = {}
         self._full_frame_face_cache = {}
         self._tracking_stream_state = {}
+        self._active_streams = {}
+        self._active_stream_context = {}
         self._security_alerter = ObjectSecurityAlerter()
         self._init_db()
 
@@ -145,11 +150,23 @@ class CameraManager:
             self._ensure_column(c, 'cameras', 'tracking_imgsz', 'INTEGER NOT NULL DEFAULT 384')
             self._ensure_column(c, 'cameras', 'tracking_quality', 'INTEGER NOT NULL DEFAULT 65')
             self._ensure_column(c, 'cameras', 'tracking_mode', "TEXT NOT NULL DEFAULT 'detect'")
+            self._ensure_column(c, 'cameras', 'cash_drawer_roi', "TEXT NOT NULL DEFAULT ''")
 
     def _ensure_column(self, conn, table: str, column: str, definition: str):
         existing = {row['name'] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
         if column not in existing:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+
+    @staticmethod
+    def _normalize_rect(value):
+        if value in (None, "", []):
+            return None
+        if len(value) != 4:
+            raise ValueError("cash_drawer_roi must contain normalized x1, y1, x2, y2 values")
+        x1, y1, x2, y2 = (max(0.0, min(1.0, float(v))) for v in value)
+        if x2 - x1 < 0.01 or y2 - y1 < 0.01:
+            raise ValueError("Drawer region must be at least 1% of the camera preview")
+        return (x1, y1, x2, y2)
 
     def _mask_rtsp_password(self, rtsp_url: str) -> str:
         """Mask password in RTSP URL for security"""
@@ -186,6 +203,7 @@ class CameraManager:
             tracking_imgsz=max(256, min(int(camera_data.get('tracking_imgsz', 384) or 384), 640)),
             tracking_quality=max(35, min(int(camera_data.get('tracking_quality', 65) or 65), 95)),
             tracking_mode=str(camera_data.get('tracking_mode', 'detect') or 'detect').strip().lower() if str(camera_data.get('tracking_mode', 'detect') or 'detect').strip().lower() in {'detect','track'} else 'detect',
+            cash_drawer_roi=self._normalize_rect(camera_data.get('cash_drawer_roi')),
             features=CameraFeatures(**features),
             created_at=datetime.now(timezone.utc).isoformat(),
             updated_at=datetime.now(timezone.utc).isoformat()
@@ -196,8 +214,8 @@ class CameraManager:
                 INSERT INTO cameras
                 (id, camera_id, name, source_type, rtsp_url, enabled, camera_role,
                  camera_zone, crowd_threshold, tracking_fps, tracking_imgsz,
-                 tracking_quality, tracking_mode, features_json, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 tracking_quality, tracking_mode, cash_drawer_roi, features_json, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ''', (
                 str(uuid.uuid4()),
                 config.camera_id,
@@ -212,6 +230,7 @@ class CameraManager:
                 config.tracking_imgsz,
                 config.tracking_quality,
                 config.tracking_mode,
+                json.dumps(config.cash_drawer_roi) if config.cash_drawer_roi else '',
                 json.dumps(config.features.model_dump()),
                 config.created_at,
                 config.updated_at
@@ -243,6 +262,7 @@ class CameraManager:
                 tracking_imgsz=int(row['tracking_imgsz']),
                 tracking_quality=int(row['tracking_quality']),
                 tracking_mode=row['tracking_mode'] if row['tracking_mode'] in {'detect','track'} else 'detect',
+                cash_drawer_roi=self._normalize_rect(json.loads(row['cash_drawer_roi']) if row['cash_drawer_roi'] else None),
                 features=CameraFeatures(**json.loads(row['features_json'])),
                 created_at=row['created_at'],
                 updated_at=row['updated_at']
@@ -266,6 +286,7 @@ class CameraManager:
                     tracking_imgsz=int(row['tracking_imgsz']),
                     tracking_quality=int(row['tracking_quality']),
                     tracking_mode=row['tracking_mode'] if row['tracking_mode'] in {'detect','track'} else 'detect',
+                    cash_drawer_roi=self._normalize_rect(json.loads(row['cash_drawer_roi']) if row['cash_drawer_roi'] else None),
                     features=CameraFeatures(**json.loads(row['features_json'])),
                     created_at=row['created_at'],
                     updated_at=row['updated_at']
@@ -303,6 +324,8 @@ class CameraManager:
             if 'tracking_mode' in updates:
                 mode = str(updates['tracking_mode']).strip().lower()
                 camera.tracking_mode = mode if mode in {'detect','track'} else 'detect'
+            if 'cash_drawer_roi' in updates:
+                camera.cash_drawer_roi = self._normalize_rect(updates['cash_drawer_roi'])
             if 'features' in updates:
                 camera.features = CameraFeatures(**updates['features'])
 
@@ -314,7 +337,7 @@ class CameraManager:
                     SET name = ?, source_type = ?, rtsp_url = ?, enabled = ?,
                         camera_role = ?, camera_zone = ?, crowd_threshold = ?,
                         tracking_fps = ?, tracking_imgsz = ?, tracking_quality = ?,
-                        tracking_mode = ?,
+                        tracking_mode = ?, cash_drawer_roi = ?,
                         features_json = ?, updated_at = ?
                     WHERE camera_id = ?
                 ''', (
@@ -329,6 +352,7 @@ class CameraManager:
                     camera.tracking_imgsz,
                     camera.tracking_quality,
                     camera.tracking_mode,
+                    json.dumps(camera.cash_drawer_roi) if camera.cash_drawer_roi else '',
                     json.dumps(camera.features.model_dump()),
                     camera.updated_at,
                     camera_id
@@ -338,9 +362,116 @@ class CameraManager:
 
     def delete_camera(self, camera_id: str) -> bool:
         """Delete camera configuration"""
+        self.stop_camera_stream(camera_id)
         with self._lock, self._conn() as c:
             cur = c.execute('DELETE FROM cameras WHERE camera_id = ?', (camera_id,))
             return cur.rowcount > 0
+
+    def stop_camera_stream(self, camera_id: str) -> None:
+        """Stop a live camera stream and its camera-scoped alarm loops."""
+        with self._lock:
+            active = self._active_streams.get(camera_id)
+            if active:
+                active.set()
+            self._security_alerter.stop_prefix(f"safety:{camera_id}:")
+            self._security_alerter.stop_prefix(f"tracking:{camera_id}:")
+            self._security_alerter.stop_prefix(f"manual:{camera_id}:")
+
+    def create_manual_alert(self, camera_number: int, alert_kind: str, store, attendance_engine=None):
+        """Create a user-triggered fire or money alert with snapshot and 10-second clip."""
+        # list_cameras() returns name order, matching the visible configured-camera list.
+        cameras = self.list_cameras()
+        if camera_number < 1 or camera_number > len(cameras):
+            raise ValueError(f"Camera {camera_number} is not configured")
+        camera = cameras[camera_number - 1]
+        kind = str(alert_kind).strip().lower()
+        if kind not in {"fire", "money"}:
+            raise ValueError("Alert type must be fire or money")
+
+        with self._lock:
+            context = self._active_stream_context.get(camera.camera_id)
+        cap = None
+        frame = None
+        if context:
+            with context["frame_lock"]:
+                current = context["capture_state"].get("latest_frame")
+                frame = current.copy() if current is not None else None
+            if context["stop_event"].is_set():
+                context = None
+        if context is None:
+            cap = self._open_video_capture(camera.rtsp_url)
+            if not cap.isOpened():
+                cap.release()
+                raise RuntimeError(f"Camera {camera_number} could not be opened for the manual alert")
+            ok, frame = cap.read()
+            if not ok or frame is None:
+                cap.release()
+                raise RuntimeError(f"Camera {camera_number} opened but did not return a frame")
+            frame = self._prepare_tracking_frame(frame, camera)
+        if frame is None:
+            raise RuntimeError(f"Camera {camera_number} is connected but has no current frame")
+
+        label = "Manual fire alert" if kind == "fire" else "Manual cash lifting / pocketing alert"
+        alert_type = "MANUAL_FIRE_ALERT" if kind == "fire" else "MANUAL_MONEY_ALERT"
+        snapshot_path = self._save_event_snapshot(frame, camera.camera_id, f"manual_{kind}")
+        event_time = datetime.now(timezone.utc)
+        alert = store.create_security_alert(
+            getattr(attendance_engine, "store_id", "store-1"),
+            camera.camera_id,
+            alert_type,
+            label,
+            1.0,
+            event_time,
+            snapshot_path=snapshot_path,
+            metadata={"source": "manual_keyboard", "camera_number": camera_number},
+        )
+        self._security_alerter.alarm_beep(
+            f"manual:{camera.camera_id}:{alert['id']}", True, 1400, 180, 1.5
+        )
+        clip = {
+            "alert_id": alert["id"],
+            "camera_id": camera.camera_id,
+            "started_at": time.monotonic(),
+            "duration": 10.0,
+        }
+        worker = threading.Thread(
+            target=self._record_manual_alert_clip,
+            args=(clip, frame, context, cap, store),
+            daemon=True,
+            name=f"manual-alert-clip-{camera.camera_id}",
+        )
+        worker.start()
+        return alert
+
+    def _record_manual_alert_clip(self, clip, first_frame, context, cap, store):
+        frames = [first_frame.copy()]
+        started = time.monotonic()
+        next_frame_at = started
+        try:
+            while time.monotonic() - started < clip["duration"]:
+                now = time.monotonic()
+                if now < next_frame_at:
+                    time.sleep(min(0.05, next_frame_at - now))
+                    continue
+                next_frame_at = now + 0.12
+                if context is not None:
+                    if context["stop_event"].is_set():
+                        break
+                    with context["frame_lock"]:
+                        current = context["capture_state"].get("latest_frame")
+                        frame = current.copy() if current is not None else None
+                else:
+                    ok, frame = cap.read()
+                    if not ok:
+                        break
+                    frame = self._prepare_tracking_frame(frame)
+                if frame is not None:
+                    frames.append(frame)
+        finally:
+            if cap is not None:
+                cap.release()
+        if len(frames) > 1:
+            self._write_security_clip(clip, frames, store)
 
     def _open_video_capture(self, source: str):
         """Open RTSP/file sources normally, with Windows webcam backend fallbacks."""
@@ -530,6 +661,11 @@ class CameraManager:
     def _prepare_tracking_frame(self, frame, camera_config=None):
         """Downscale large camera frames before AI/streaming for CPU-friendly demos."""
         max_width = max(480, min(int(getattr(camera_config, "tracking_imgsz", 384) or 384) * 2, 960))
+        features = getattr(camera_config, "features", None)
+        if features and (features.fire_detection or features.money_detection):
+            # Keep the source detail used by the 960px safety inference even when
+            # general tracking is configured at a smaller size for CPU speed.
+            max_width = max(max_width, 960)
         h, w = frame.shape[:2]
         if w <= max_width:
             return frame
@@ -572,6 +708,211 @@ class CameraManager:
             return False
         area_ratio = (box_w * box_h) / max(1.0, float(w * h))
         return 0.00035 <= area_ratio <= 0.35
+
+    def _annotate_safety_frame(self, frame, camera_config, store, attendance_engine, stream_state, fire_model_path, cigarette_model_path, money_model_path=None, safety_config=None, person_model_path=None):
+        if not camera_config or not (camera_config.features.fire_detection or camera_config.features.money_detection):
+            return
+
+        from ultralytics import YOLO
+
+        detector_state = stream_state.setdefault("safety_detectors", {})
+        safety_config = safety_config or {}
+        imgsz = int(getattr(safety_config, "imgsz", 960) or 960)
+        try:
+            import torch
+            use_cuda = bool(torch.cuda.is_available())
+        except Exception:
+            use_cuda = False
+        if use_cuda:
+            imgsz = int(getattr(safety_config, "gpu_imgsz", 1280) or 1280)
+        detectors = []
+        if camera_config.features.fire_detection:
+            detectors.extend((("fire_smoke", fire_model_path, 0.12), ("smoking", cigarette_model_path, 0.12)))
+        if camera_config.features.money_detection:
+            detectors.append(("money", money_model_path, 0.12))
+        confirmation = stream_state.setdefault("detection_confirmation", {})
+        behavior_history = stream_state.setdefault("detection_behavior", {})
+        frame_no = stream_state.get("safety_frame_no", 0) + 1
+        stream_state["safety_frame_no"] = frame_no
+        cooldowns = getattr(safety_config, "cooldown_seconds", {}) or {}
+
+        # Optional person proximity gate for cigarette/bidi-like detections.
+        person_boxes = []
+        if camera_config.features.fire_detection and cigarette_model_path and person_model_path:
+            person_model = detector_state.get("person_context")
+            if person_model is None:
+                person_model = YOLO(person_model_path)
+                detector_state["person_context"] = person_model
+            if frame_no % 4 == 1 or "person_boxes" not in detector_state:
+                try:
+                    p_results = person_model.predict(frame, conf=0.25, classes=[0], imgsz=min(imgsz, 640), half=use_cuda, verbose=False)
+                    detector_state["person_boxes"] = p_results[0].boxes.xyxy.cpu().numpy().tolist() if p_results and p_results[0].boxes is not None and p_results[0].boxes.xyxy is not None else []
+                except Exception:
+                    detector_state["person_boxes"] = []
+            person_boxes = detector_state.get("person_boxes", [])
+
+        for model_key, model_path, confidence in detectors:
+            if not model_path or not Path(model_path).is_file():
+                continue
+            inference_frame = frame
+            roi_offset = (0, 0)
+            if model_key == "money":
+                # Money inference is restricted to the user-calibrated drawer crop.
+                roi = camera_config.cash_drawer_roi
+                if not roi:
+                    continue
+                rx1, ry1, rx2, ry2 = roi
+                left = max(0, min(frame.shape[1] - 1, int(rx1 * frame.shape[1])))
+                top = max(0, min(frame.shape[0] - 1, int(ry1 * frame.shape[0])))
+                right = max(left + 1, min(frame.shape[1], int(rx2 * frame.shape[1])))
+                bottom = max(top + 1, min(frame.shape[0], int(ry2 * frame.shape[0])))
+                inference_frame = frame[top:bottom, left:right]
+                if inference_frame.size == 0:
+                    continue
+                roi_offset = (left, top)
+            model = detector_state.get(model_key)
+            if model is None:
+                model = YOLO(model_path)
+                detector_state[model_key] = model
+            results = model.track(
+                inference_frame,
+                persist=True,
+                tracker="bytetrack.yaml",
+                conf=confidence,
+                imgsz=imgsz,
+                half=use_cuda,
+                max_det=40,
+                verbose=False,
+            )
+            if not results or results[0].boxes is None:
+                continue
+            result = results[0]
+            boxes = result.boxes
+            coords = boxes.xyxy.cpu().numpy() if boxes.xyxy is not None else []
+            if model_key == "money" and len(coords):
+                coords = coords.copy()
+                coords[:, [0, 2]] += roi_offset[0]
+                coords[:, [1, 3]] += roi_offset[1]
+            confs = boxes.conf.cpu().tolist() if boxes.conf is not None else []
+            classes = boxes.cls.int().cpu().tolist() if boxes.cls is not None else []
+            track_ids = boxes.id.int().cpu().tolist() if boxes.id is not None else [None] * len(coords)
+            names = result.names or {}
+            for bbox, score, class_id, track_id in zip(coords, confs, classes, track_ids):
+                x1, y1, x2, y2 = [int(value) for value in bbox]
+                raw_label = str(names.get(class_id, f"class_{class_id}")).lower().replace(" ", "_")
+                if model_key == "fire_smoke":
+                    label = "fire" if "fire" in raw_label else "smoke"
+                    thresholds = getattr(safety_config, "confidence", {}) or {}
+                    threshold = float(thresholds.get("flame" if "flame" in raw_label else label, 0.55 if label == "fire" else 0.50))
+                    if float(score) < threshold:
+                        continue
+                    if label == "fire":
+                        patch = frame[max(0, y1):min(frame.shape[0], y2), max(0, x1):min(frame.shape[1], x2)]
+                        if patch.size == 0:
+                            continue
+                        hsv = cv2.cvtColor(patch, cv2.COLOR_BGR2HSV)
+                        warm = (((hsv[:, :, 0] <= 35) | (hsv[:, :, 0] >= 170)) &
+                                (hsv[:, :, 1] >= 75) & (hsv[:, :, 2] >= 145))
+                        # Reject cool/white reflections that can score as flames.
+                        if float(np.count_nonzero(warm)) / max(1, warm.size) < 0.025:
+                            continue
+                    color = (25, 25, 235) if label == "fire" else (225, 160, 20)
+                elif model_key == "smoking":
+                    thresholds = getattr(safety_config, "confidence", {}) or {}
+                    if float(score) < float(thresholds.get(raw_label, thresholds.get("cigarette", 0.45))):
+                        continue
+                    label = "cigarette / bidi-like item"
+                    bw, bh = max(1, x2 - x1), max(1, y2 - y1)
+                    if (bw * bh) / max(1, frame.shape[0] * frame.shape[1]) >= 0.015:
+                        continue
+                    elongation = max(bw / bh, bh / bw)
+                    if elongation < 1.6 or elongation > 14.0:
+                        continue
+                    center_x, center_y = (x1 + x2) / 2, (y1 + y2) / 2
+                    near_person = any(
+                        px1 - (px2 - px1) * 0.04 <= center_x <= px2 + (px2 - px1) * 0.04 and
+                        py1 - (py2 - py1) * 0.08 <= center_y <= py1 + (py2 - py1) * 0.68
+                        for px1, py1, px2, py2 in person_boxes
+                    )
+                    if not near_person:
+                        continue
+                    color = (40, 70, 230)
+                else:
+                    box_width = max(1, x2 - x1)
+                    box_height = max(1, y2 - y1)
+                    thresholds = getattr(safety_config, "confidence", {}) or {}
+                    if float(score) < float(thresholds.get(raw_label, thresholds.get("money", 0.60))) or max(box_width, box_height) / min(box_width, box_height) < 1.5:
+                        continue
+                    roi_width = max(1, int(camera_config.cash_drawer_roi[2] * frame.shape[1]) - int(camera_config.cash_drawer_roi[0] * frame.shape[1]))
+                    roi_height = max(1, int(camera_config.cash_drawer_roi[3] * frame.shape[0]) - int(camera_config.cash_drawer_roi[1] * frame.shape[0]))
+                    area_ratio = (box_width * box_height) / max(1, roi_width * roi_height)
+                    if area_ratio < 0.00008 or area_ratio > 0.15:
+                        continue
+                    label = f"Indian rupee note · ₹{raw_label.replace('rs', '').replace('rupee', '').strip('_ ')}"
+                    color = (35, 180, 80)
+                identity = track_id if track_id is not None else tuple(round(float(v) / 32) for v in bbox)
+                confirm_key = (model_key, str(identity), label)
+                history = confirmation.setdefault(confirm_key, [])
+                history.append((frame_no, time.monotonic(), tuple(float(v) for v in bbox)))
+                if model_key == "fire_smoke" and label == "fire":
+                    movement = behavior_history.setdefault(confirm_key, [])
+                    movement.append((frame_no, time.monotonic(), tuple(float(v) for v in bbox)))
+                    movement[:] = [item for item in movement if time.monotonic() - item[1] <= 4.0][-12:]
+                policy = (getattr(safety_config, "persistence", {}) or {}).get(model_key, {})
+                needed, window = int(policy.get("hits", 5 if model_key == "money" else 4)), int(policy.get("window", 8 if model_key == "money" else 6))
+                history[:] = [item for item in history if frame_no - item[0] < window]
+                confirmed = len(history) >= needed
+                # A smoke box must rise or expand over the persistence window.
+                if confirmed and model_key == "fire_smoke" and label == "smoke" and len(history) >= 3:
+                    first, last = history[0][2], history[-1][2]
+                    first_area = max(1.0, (first[2]-first[0]) * (first[3]-first[1]))
+                    last_area = max(1.0, (last[2]-last[0]) * (last[3]-last[1]))
+                    rising = (first[1] + first[3] - last[1] - last[3]) / 2 >= frame.shape[0] * 0.008
+                    expanding = last_area >= first_area * 1.12
+                    confirmed = rising or expanding
+                if confirmed and model_key == "fire_smoke" and label == "fire":
+                    movement = behavior_history.get(confirm_key, [])
+                    if len(movement) >= 4:
+                        boxes_seen = [item[2] for item in movement]
+                        centers = [((b[0]+b[2])/2, (b[1]+b[3])/2) for b in boxes_seen]
+                        areas = [max(1.0, (b[2]-b[0])*(b[3]-b[1])) for b in boxes_seen]
+                        center_shift = max(np.hypot(cx-centers[0][0], cy-centers[0][1]) for cx, cy in centers)
+                        area_change = (max(areas)-min(areas))/max(areas)
+                        dynamic_flame = center_shift >= min(frame.shape[:2]) * 0.015 or area_change >= 0.12
+                        # Reject fixed lamps, reflections, and orange signage unless
+                        # the flame box changes size or position across recent frames.
+                        if not dynamic_flame:
+                            confirmed = False
+                if not confirmed:
+                    continue
+                for stale_key in list(confirmation):
+                    values = confirmation[stale_key]
+                    if values and time.monotonic() - values[-1][1] > 4:
+                        confirmation.pop(stale_key, None)
+                        behavior_history.pop(stale_key, None)
+                track_text = f" · ID {track_id}" if track_id is not None else ""
+                text = f"{label}{track_text} · {float(score):.2f}"
+                cv2.rectangle(frame, (x1, y1), (x2, y2), color, 2)
+                cv2.rectangle(frame, (x1, max(0, y1 - 24)), (min(frame.shape[1], x1 + 310), y1), color, -1)
+                cv2.putText(frame, text, (x1 + 4, max(16, y1 - 7)), cv2.FONT_HERSHEY_SIMPLEX, 0.52, (255, 255, 255), 2)
+
+                alert_type = f"FIRE_{label.upper()}_ALERT" if label in {"fire", "smoke"} else ("SMOKING_ITEM_ALERT" if model_key == "smoking" else "MONEY_NOTE_DETECTED")
+                camera_id = camera_config.camera_id
+                cooldown_key = f"safety:{camera_id}:{alert_type}"
+                self._security_alerter.alarm_beep(cooldown_key, True, 1400, 180, 3.0)
+                if store is not None and self._should_emit_alert(cooldown_key, float(cooldowns.get(model_key, 20))):
+                    snapshot_path = self._save_event_snapshot(frame, camera_id, label.replace(" ", "_"))
+                    alert = store.create_security_alert(
+                        getattr(attendance_engine, "store_id", "store-1"),
+                        camera_id,
+                        alert_type,
+                        label,
+                        float(score),
+                        datetime.now(timezone.utc),
+                        snapshot_path=snapshot_path,
+                        metadata={"bbox": [float(v) for v in bbox], "track_id": track_id, "model": model_key},
+                    )
+                    self._begin_security_clip(stream_state, alert["id"], camera_id)
 
     def _annotate_tracking_frame(self, frame, model_path: str, face_service=None, recognition_config=None, camera_config=None, attendance_engine=None, store=None, stream_state=None, object_security_model_path: str | None = None, object_security_confidence: float = 0.55):
         try:
@@ -1326,7 +1667,7 @@ class CameraManager:
         finally:
             cap.release()
 
-    def iter_rtsp_mjpeg(self, rtsp_url: str):
+    def iter_rtsp_mjpeg(self, rtsp_url: str, camera_id: str | None = None):
         """Yield MJPEG frames from an RTSP URL or webcam index for browser preview."""
         if self._is_dshow_source(rtsp_url):
             for snapshot in self._iter_dshow_mjpeg_frames(rtsp_url, fps=10):
@@ -1339,11 +1680,29 @@ class CameraManager:
             return
 
         cap = self._open_video_capture(rtsp_url)
+        stop_event = threading.Event()
+        frame_lock = threading.Lock()
+        capture_state = {"latest_frame": None}
+        context = {
+            "stop_event": stop_event,
+            "frame_lock": frame_lock,
+            "capture_state": capture_state,
+            "stream_state": {},
+        }
+        if camera_id:
+            with self._lock:
+                previous = self._active_streams.get(camera_id)
+                if previous:
+                    previous.set()
+                self._active_streams[camera_id] = stop_event
+                self._active_stream_context[camera_id] = context
         try:
-            while cap.isOpened():
+            while not stop_event.is_set() and cap.isOpened():
                 ok, frame = cap.read()
                 if not ok or frame is None:
                     break
+                with frame_lock:
+                    capture_state["latest_frame"] = frame.copy()
                 ok, encoded = cv2.imencode(".jpg", frame)
                 if not ok:
                     continue
@@ -1355,9 +1714,16 @@ class CameraManager:
                 )
                 time.sleep(0.03)
         finally:
+            stop_event.set()
             cap.release()
+            if camera_id:
+                with self._lock:
+                    if self._active_streams.get(camera_id) is stop_event:
+                        self._active_streams.pop(camera_id, None)
+                    if self._active_stream_context.get(camera_id) is context:
+                        self._active_stream_context.pop(camera_id, None)
 
-    def iter_tracking_mjpeg(self, camera_config: CameraConfig, model_path: str, face_service=None, recognition_config=None, attendance_engine=None, store=None, object_security_model_path: str | None = None, object_security_confidence: float = 0.55):
+    def iter_tracking_mjpeg(self, camera_config: CameraConfig, model_path: str, face_service=None, recognition_config=None, attendance_engine=None, store=None, object_security_model_path: str | None = None, object_security_confidence: float = 0.55, fire_model_path: str | None = None, cigarette_model_path: str | None = None, money_model_path: str | None = None, safety_config=None):
         """Yield MJPEG frames from a latest-frame pipeline.
 
         Capture, AI, and browser streaming run independently so slow CPU
@@ -1380,6 +1746,11 @@ class CameraManager:
             },
         }
         stop_event = threading.Event()
+        with self._lock:
+            previous = self._active_streams.get(camera_config.camera_id)
+            if previous:
+                previous.set()
+            self._active_streams[camera_config.camera_id] = stop_event
         frame_lock = threading.Lock()
         result_lock = threading.Lock()
         capture_state = {
@@ -1392,6 +1763,14 @@ class CameraManager:
             "stopped": False,
             "error": None,
         }
+        active_context = {
+            "stop_event": stop_event,
+            "frame_lock": frame_lock,
+            "capture_state": capture_state,
+            "stream_state": stream_state,
+        }
+        with self._lock:
+            self._active_stream_context[camera_config.camera_id] = active_context
         result_state = {
             "annotated_frame": None,
             "updated_at": 0.0,
@@ -1456,17 +1835,37 @@ class CameraManager:
 
                 try:
                     ai_frame = frame.copy()
-                    self._annotate_tracking_frame(
+                    needs_general_detection = not (camera_config.features.fire_detection or camera_config.features.money_detection) or any((
+                        camera_config.features.face_recognition,
+                        camera_config.features.attendance,
+                        camera_config.features.unknown_enabled,
+                        camera_config.features.shoplifting_enabled,
+                        camera_config.features.object_security,
+                    ))
+                    if needs_general_detection:
+                        self._annotate_tracking_frame(
+                            ai_frame,
+                            model_path,
+                            face_service,
+                            recognition_config,
+                            camera_config,
+                            attendance_engine,
+                            store,
+                            stream_state,
+                            object_security_model_path,
+                            object_security_confidence,
+                        )
+                    self._annotate_safety_frame(
                         ai_frame,
-                        model_path,
-                        face_service,
-                        recognition_config,
                         camera_config,
-                        attendance_engine,
                         store,
+                        attendance_engine,
                         stream_state,
-                        object_security_model_path,
-                        object_security_confidence,
+                        fire_model_path,
+                        cigarette_model_path,
+                        money_model_path,
+                        safety_config,
+                        model_path,
                     )
                     with result_lock:
                         result_state["annotated_frame"] = ai_frame.copy()
@@ -1560,6 +1959,16 @@ class CameraManager:
                 stop_event.set()
         finally:
             stop_event.set()
+            owns_camera_stream = False
+            with self._lock:
+                if self._active_streams.get(camera_config.camera_id) is stop_event:
+                    self._active_streams.pop(camera_config.camera_id, None)
+                    owns_camera_stream = True
+                if self._active_stream_context.get(camera_config.camera_id) is active_context:
+                    self._active_stream_context.pop(camera_config.camera_id, None)
+            if owns_camera_stream:
+                self._security_alerter.stop_prefix(f"safety:{camera_config.camera_id}:")
+                self._security_alerter.stop_prefix(f"tracking:{camera_config.camera_id}:")
             self._finalize_security_clip(stream_state, store)
             current_thread = threading.current_thread()
             if capture_thread is not current_thread:

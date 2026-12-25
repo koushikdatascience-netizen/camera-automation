@@ -14,6 +14,10 @@ class FeatureConfig(BaseModel):
     shoplifting: bool = True
     shoplifting_detection: bool = True
     object_security: bool = False
+    # Persist the simple Evergreen setup choices. Dedicated trained models and
+    # event logic are required before either detector can run.
+    money_detection: bool = False
+    fire_detection: bool = False
 
     @property
     def unknown_enabled(self) -> bool:
@@ -113,6 +117,27 @@ class EvidenceConfig(BaseModel):
     pre_event_seconds: int = 30
     post_event_seconds: int = 30
 
+class SafetyDetectionConfig(BaseModel):
+    # Dedicated, optionally replaceable checkpoints. Environment variables take
+    # precedence so a site can deploy updated weights without editing YAML.
+    fire_model: str = "models/fire_smoke_yolo26s.pt"
+    smoking_model: str = "models/cigarette_yolo11m.pt"
+    money_model: str = "models/inr_currency_yolov8n.pt"
+    imgsz: int = 960
+    gpu_imgsz: int = 1280
+    confidence: dict[str, float] = Field(default_factory=lambda: {
+        "fire": 0.55, "flame": 0.55, "smoke": 0.50,
+        "lit_cigarette": 0.45, "bidi": 0.45, "cigarette": 0.45,
+        "money": 0.60, "currency": 0.60,
+    })
+    persistence: dict[str, dict[str, int]] = Field(default_factory=lambda: {
+        "fire": {"hits": 4, "window": 6}, "smoke": {"hits": 4, "window": 6},
+        "smoking": {"hits": 4, "window": 6}, "money": {"hits": 5, "window": 8},
+    })
+    cooldown_seconds: dict[str, float] = Field(default_factory=lambda: {
+        "fire": 20, "smoke": 20, "smoking": 20, "money": 20,
+    })
+
 class CameraConfig(BaseModel):
     camera_id: str
     name: str
@@ -133,6 +158,7 @@ class AppConfig(BaseModel):
     cloud_sync: CloudSyncConfig = Field(default_factory=CloudSyncConfig)
     alerts: AlertConfig = Field(default_factory=AlertConfig)
     evidence: EvidenceConfig = Field(default_factory=EvidenceConfig)
+    safety_detection: SafetyDetectionConfig = Field(default_factory=SafetyDetectionConfig)
     recognition: RecognitionConfig = Field(default_factory=RecognitionConfig)
     features: FeatureConfig = Field(default_factory=FeatureConfig)
     object_security: ObjectSecurityConfig = Field(default_factory=ObjectSecurityConfig)
@@ -146,7 +172,7 @@ def _runtime_base() -> Path:
     if configured:
         return Path(configured)
     if _is_frozen():
-        return Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData")) / "SnapKeyVisionAI"
+        return Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData")) / "Evergreen"
     return Path(".")
 
 def _bundle_base() -> Path:
@@ -161,12 +187,29 @@ def _resolve_under_base(value: str, base: Path) -> str:
     return str(base / path)
 
 def _resolve_loaded_config(config: AppConfig) -> AppConfig:
+    # Manager-review EXEs are built with a runtime hook that opts into local
+    # demo licensing, even if this machine has an older production config.
+    if _is_frozen() and os.environ.get("SNAPKEY_REVIEW_BUILD") == "1":
+        config.edge.activation_required = False
+
     runtime_base = _runtime_base()
     runtime_base.mkdir(parents=True, exist_ok=True)
     config.database_path = _resolve_under_base(config.database_path, runtime_base)
     config.evidence_dir = _resolve_under_base(config.evidence_dir, runtime_base)
     config.object_security.model_storage_dir = _resolve_under_base(config.object_security.model_storage_dir, runtime_base)
     config.edge.license_cache_path = _resolve_under_base(config.edge.license_cache_path, runtime_base)
+    env_models = {
+        "fire_model": "EVERGREEN_FIRE_MODEL",
+        "smoking_model": "EVERGREEN_SMOKING_MODEL",
+        "money_model": "EVERGREEN_MONEY_MODEL",
+    }
+    for field_name, env_name in env_models.items():
+        value = os.environ.get(env_name, getattr(config.safety_detection, field_name))
+        path = Path(value)
+        if not path.is_absolute():
+            bundled = _bundle_base() / path
+            path = bundled if bundled.exists() else runtime_base / path
+        setattr(config.safety_detection, field_name, str(path))
     Path(config.database_path).parent.mkdir(parents=True, exist_ok=True)
     Path(config.evidence_dir).mkdir(parents=True, exist_ok=True)
 

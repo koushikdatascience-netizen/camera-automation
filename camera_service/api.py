@@ -91,7 +91,11 @@ async def lifespan(app:FastAPI):
         yield
     finally:
         sync_worker.shutdown(); supervisor.shutdown()
-app=FastAPI(title='SnapKey Vision AI',lifespan=lifespan)
+app=FastAPI(title='Evergreen',lifespan=lifespan)
+
+def _bundled_model_path(filename: str) -> str:
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
+    return str(base / "models" / filename)
 
 def get_store(): return store
 
@@ -154,7 +158,7 @@ def _object_security_model_path(object_class: str, candidate_id: str | None = No
 
 def _placeholder_mjpeg(message: str):
     frame=np.zeros((480, 800, 3), dtype=np.uint8)
-    cv2.putText(frame, 'SnapKey Vision AI', (30, 60), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 220, 255), 2)
+    cv2.putText(frame, 'Evergreen', (30, 60), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 220, 255), 2)
     cv2.putText(frame, message[:72], (30, 120), cv2.FONT_HERSHEY_SIMPLEX, 0.72, (255, 255, 255), 2)
     ok, encoded=cv2.imencode('.jpg', frame, [int(cv2.IMWRITE_JPEG_QUALITY), 75])
     if ok:
@@ -448,11 +452,14 @@ class CameraCreate(BaseModel):
     tracking_imgsz: int = 384
     tracking_quality: int = 65
     tracking_mode: str = "detect"
+    cash_drawer_roi: tuple[float, float, float, float] | None = None
     features: dict = {}
 
 @app.post('/api/v1/cameras')
 def create_camera(camera_data: CameraCreate):
     _enforce_camera_license(_camera_feature_names(camera_data.features), creating=True)
+    if camera_data.features.get('money_detection') and not camera_data.cash_drawer_roi:
+        raise HTTPException(400, 'Mark the cash drawer region in the camera preview before saving money detection.')
     try:
         config = camera_manager.create_camera(camera_data.model_dump())
         return {
@@ -497,9 +504,15 @@ def update_camera(camera_id: str, updates: dict):
     if not existing:
         raise HTTPException(404, 'Camera not found')
     _enforce_camera_license(_merged_camera_features(existing, updates), creating=False)
+    merged_features = _merged_camera_features(existing, updates)
+    if merged_features.get('money_detection') and not updates.get('cash_drawer_roi', existing.cash_drawer_roi):
+        raise HTTPException(400, 'Mark the cash drawer region in the camera preview before enabling money detection.')
     camera = camera_manager.update_camera(camera_id, updates)
     if not camera:
         raise HTTPException(404, 'Camera not found')
+    if 'cash_drawer_roi' in updates or 'features' in updates:
+        # Force the next tracking stream to pick up the saved ROI and detector toggles.
+        camera_manager.stop_camera_stream(camera_id)
     return {
         **camera.model_dump(),
         'rtsp_url': camera_manager._mask_rtsp_password(camera.rtsp_url)
@@ -561,6 +574,7 @@ def stop_camera(camera_id: str):
     camera = camera_manager.get_camera(camera_id)
     if not camera:
         raise HTTPException(404, 'Camera not found')
+    camera_manager.stop_camera_stream(camera_id)
     camera_manager.update_camera_status(camera_id, CameraStatus(
         camera_id=camera_id,
         name=camera.name,
@@ -576,6 +590,25 @@ def restart_camera(camera_id: str):
     started['status'] = 'restarted_' + started['status']
     return started
 
+class ManualAlertRequest(BaseModel):
+    camera_number: int
+    alert_type: str
+
+@app.post('/api/v1/manual-alerts')
+def create_manual_alert(body: ManualAlertRequest):
+    try:
+        alert = camera_manager.create_manual_alert(
+            body.camera_number,
+            body.alert_type,
+            store,
+            attendance_engine,
+        )
+        return {'success': True, 'alert': alert}
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(409, str(exc))
+
 # Camera Snapshot API
 @app.get('/api/v1/cameras/{camera_id}/snapshot')
 def get_camera_snapshot(camera_id: str):
@@ -590,7 +623,7 @@ def stream_camera(camera_id: str):
     if not camera:
         raise HTTPException(404, 'Camera not found')
     return StreamingResponse(
-        camera_manager.iter_rtsp_mjpeg(camera.rtsp_url),
+        camera_manager.iter_rtsp_mjpeg(camera.rtsp_url, camera_id),
         media_type='multipart/x-mixed-replace; boundary=frame',
     )
 
@@ -607,7 +640,20 @@ def stream_camera_tracking(camera_id: str):
         security_model_path = str(active_security_model) if active_security_model else None
     security_confidence=max(0.55,float(config.object_security.inference.confidence or 0.55))
     return StreamingResponse(
-        camera_manager.iter_tracking_mjpeg(camera, config.yolo_model, active_face_service, config.recognition, attendance_engine, store, security_model_path, security_confidence),
+        camera_manager.iter_tracking_mjpeg(
+            camera,
+            config.yolo_model,
+            active_face_service,
+            config.recognition,
+            attendance_engine,
+            store,
+            security_model_path,
+            security_confidence,
+            config.safety_detection.fire_model,
+            config.safety_detection.smoking_model,
+            config.safety_detection.money_model,
+            config.safety_detection,
+        ),
         media_type='multipart/x-mixed-replace; boundary=frame',
     )
 

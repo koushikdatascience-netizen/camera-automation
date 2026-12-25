@@ -1,4 +1,4 @@
-# SnapKey Vision AI
+# Evergreen
 
 Professional edge AI system for camera setup, live preview, YOLO object tracking, jewellery security alerts, face enrollment, known-person recognition, attendance presence, break events, and unknown-person alerts.
 
@@ -18,6 +18,16 @@ Open:
 ```text
 http://127.0.0.1:8091/setup
 ```
+
+## Windows manager review
+
+Build a single-file Windows executable with:
+
+```powershell
+.\packaging\windows\build_windows.ps1
+```
+
+The review artifact is `dist\Evergreen.exe`. Use this local build for manager review before starting cloud deployment work. It runs in local demo mode without a license, and cloud sync is disabled by default. Camera video and inference stay on the PC. The two safety detectors run locally; see [model attributions and limits](models/ATTRIBUTION.md). Model weights are excluded from Git, so keep their files in `models\` before building.
 
 If the browser shows an old screen, press `Ctrl + F5`.
 
@@ -159,6 +169,32 @@ $env:SNAPKEY_LICENSE_PRIVATE_KEY="PRIVATE_KEY_FROM_GENERATOR"
 Production rule: keep the private key only on your server. Client machines should receive only the public key and the signed license document.
 
 ## Common Fixes
+
+## Safety detection tuning
+
+Safety detection uses dedicated local weights configured under `safety_detection`
+in `config.yaml`. Defaults are fire/smoke YOLO26s, cigarette YOLO11m, and an
+Indian rupee note detector. Set `EVERGREEN_FIRE_MODEL`, `EVERGREEN_SMOKING_MODEL`,
+or `EVERGREEN_MONEY_MODEL` to override a checkpoint path without changing the
+config. Inference uses 960px on CPU and 1280px with FP16 when CUDA is available.
+The per-class confidence, N-of-M persistence, and cooldown defaults are shown in
+`config.example.yaml`.
+
+Money detection is scoped to a normalized rectangle saved on each camera. Mark
+the drawer rectangle in Camera Setup after testing the camera preview; notes
+outside that crop are never sent to the money model. Fire, smoke, and
+cigarette/bidi-like detection continue across the full frame.
+
+For site-specific hard-negative fine-tuning, prepare an Ultralytics dataset YAML
+and run:
+
+```powershell
+python tools\train_custom.py --data path\to\dataset.yaml
+```
+
+Add empty matching label files for negative frames such as empty counters,
+receipts, orange clothing, steam, and light glare. Validate the resulting weights
+on representative site footage before deploying them.
 
 Port already busy:
 

@@ -2,6 +2,32 @@ store_id: client-shop-01
 database_path: data/camera_automation.db
 evidence_dir: data/evidence
 yolo_model: yolo11m.pt
+safety_detection:
+  # Optional site-specific .pt paths; environment variables EVERGREEN_*_MODEL override these.
+  fire_model: models/fire_smoke_yolo26s.pt
+  smoking_model: models/cigarette_yolo11m.pt
+  money_model: models/inr_currency_yolov8n.pt
+  imgsz: 960
+  gpu_imgsz: 1280
+  confidence:
+    fire: 0.55
+    flame: 0.55
+    smoke: 0.50
+    lit_cigarette: 0.45
+    bidi: 0.45
+    cigarette: 0.45
+    money: 0.60
+    currency: 0.60
+  persistence:
+    fire: {hits: 4, window: 6}
+    smoke: {hits: 4, window: 6}
+    smoking: {hits: 4, window: 6}
+    money: {hits: 5, window: 8}
+  cooldown_seconds:
+    fire: 20
+    smoke: 20
+    smoking: 20
+    money: 20
 features:
   attendance: false
   face_recognition: false
