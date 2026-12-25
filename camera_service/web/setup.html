@@ -497,6 +497,20 @@
             box-shadow: 0 10px 25px rgba(225, 29, 72, 0.08);
         }
 
+        .update-banner {
+            display: none;
+            margin-bottom: 18px;
+            padding: 14px 16px;
+            border-radius: 8px;
+            background: #eaf6ed;
+            color: #174d34;
+            border: 1px solid #b7d9bd;
+            align-items: center;
+            justify-content: space-between;
+            gap: 14px;
+            flex-wrap: wrap;
+        }
+
         #camera-form, #person-form-panel {
             background: #f5f8f3;
             border: 1px solid var(--line);
@@ -570,6 +584,10 @@
 
     <div class="container">
         <div id="unknown-alert-banner" class="alert-banner"></div>
+        <div id="update-banner" class="update-banner">
+            <span id="update-banner-text"></span>
+            <button id="install-update-btn" type="button" class="btn btn-primary">Install update</button>
+        </div>
 
         <!-- System Status Section -->
         <div id="system-section" class="main-content active">
@@ -1067,6 +1085,42 @@
         // API Base URL
         const API_BASE = '/api/v1';
         let editingCameraId = null;
+
+        async function refreshUpdateStatus() {
+            const banner = document.getElementById('update-banner');
+            try {
+                const response = await fetch(`${API_BASE}/updates/check`, { method: 'POST' });
+                const status = await response.json();
+                if (!response.ok || !status.enabled || !status.available) {
+                    banner.style.display = 'none';
+                    return;
+                }
+                document.getElementById('update-banner-text').textContent = `Evergreen ${status.version} is ready. Installing will ask Windows for permission and restart Evergreen.`;
+                banner.style.display = 'flex';
+            } catch (error) {
+                banner.style.display = 'none';
+            }
+        }
+
+        document.getElementById('install-update-btn').addEventListener('click', async (event) => {
+            const button = event.currentTarget;
+            button.disabled = true;
+            button.textContent = 'Downloading…';
+            try {
+                const response = await fetch(`${API_BASE}/updates/install`, { method: 'POST' });
+                const result = await response.json();
+                if (!response.ok) throw new Error(result.detail || 'Update could not be started');
+                document.getElementById('update-banner-text').textContent = result.message || 'Starting Evergreen update.';
+                button.style.display = 'none';
+            } catch (error) {
+                alert(error.message);
+                button.disabled = false;
+                button.textContent = 'Install update';
+            }
+        });
+
+        refreshUpdateStatus();
+        setInterval(refreshUpdateStatus, 30 * 60 * 1000);
         let cashDrawerRoi = null;
         let drawerRoiDrawing = false;
         let drawerRoiStart = null;

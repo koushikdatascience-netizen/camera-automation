@@ -13,6 +13,7 @@ from camera_service.camera_manager import CameraManager, CameraConfig, CameraSta
 from camera_service.alert_dispatcher import AlertDispatcher
 from camera_service.cloud_client import CloudSyncClient
 from camera_service.licensing import LicenseManager
+from camera_service.updater import UpdateManager
 from camera_service.sync_worker import EdgeSyncWorker
 from camera_service.object_security.detector import ObjectSecurityDetector
 from camera_service.object_security.model_registry import ObjectSecurityModelRegistry
@@ -41,6 +42,7 @@ object_security_alerter=ObjectSecurityAlerter()
 cloud_client=CloudSyncClient(config.cloud_sync)
 alert_dispatcher=AlertDispatcher(config.alerts)
 license_manager=LicenseManager(config.edge)
+update_manager=UpdateManager()
 sync_worker=EdgeSyncWorker(store,cloud_client,config.edge,config.cloud_sync,license_manager)
 
 def _seed_packaged_object_security_model():
@@ -86,12 +88,30 @@ supervisor=CameraSupervisor(config,store,face_service,attendance_engine)
 
 @asynccontextmanager
 async def lifespan(app:FastAPI):
-    supervisor.start(); sync_worker.start()
+    supervisor.start(); sync_worker.start(); update_manager.start()
     try:
         yield
     finally:
-        sync_worker.shutdown(); supervisor.shutdown()
+        update_manager.stop(); sync_worker.shutdown(); supervisor.shutdown()
 app=FastAPI(title='Evergreen',lifespan=lifespan)
+
+@app.get('/api/v1/updates/status')
+def update_status():
+    return update_manager.status()
+
+@app.post('/api/v1/updates/check')
+def check_for_updates():
+    try:
+        return update_manager.check()
+    except Exception as exc:
+        raise HTTPException(503, f"Update check failed: {exc}")
+
+@app.post('/api/v1/updates/install')
+def install_update():
+    try:
+        return update_manager.download_and_install()
+    except Exception as exc:
+        raise HTTPException(503, f"Could not start the update: {exc}")
 
 def _bundled_model_path(filename: str) -> str:
     base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))

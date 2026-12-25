@@ -1,5 +1,7 @@
 #define MyAppName "Evergreen"
-#define MyAppVersion "1.0.0"
+#ifndef MyAppVersion
+#define MyAppVersion "1.0.1"
+#endif
 #define MyAppPublisher "Evergreen"
 #define MyAppExeName "Evergreen.exe"
 
@@ -20,6 +22,9 @@ ArchitecturesAllowed=x64
 ArchitecturesInstallIn64BitMode=x64
 PrivilegesRequired=admin
 UninstallDisplayIcon={app}\{#MyAppExeName}
+CloseApplications=yes
+CloseApplicationsFilter=Evergreen.exe
+RestartApplications=yes
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -28,6 +33,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "{commonappdata}\Evergreen"; Permissions: users-modify
 Name: "{commonappdata}\Evergreen\data"; Permissions: users-modify
 Name: "{commonappdata}\Evergreen\data\evidence"; Permissions: users-modify
+Name: "{commonappdata}\Evergreen\updates"; Permissions: users-modify
 
 [Files]
 Source: "..\..\dist\Evergreen.exe"; DestDir: "{app}"; Flags: ignoreversion

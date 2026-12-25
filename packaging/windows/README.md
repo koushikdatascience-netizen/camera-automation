@@ -48,4 +48,39 @@ If an installer is needed after the single EXE has passed review, install Inno S
 
 The installer wraps the same `dist\Evergreen.exe` for easier installation. It is not needed for the manager's first test.
 
+## Automatic updates
+
+Production installers include the signed-manifest updater. It checks the stable
+channel at startup and every six hours, verifies the Ed25519 signature, downloads
+the versioned installer, verifies its SHA-256, then asks Windows for elevation.
+The Inno Setup installer closes and restarts Evergreen after replacing the app.
+Manager-review EXEs deliberately have updates disabled and do not use the
+production signing key.
+
+The first production release is `1.0.1`. Machines running earlier portable EXEs
+must run the `EvergreenSetup-1.0.1-<commit>.exe` installer once. Future releases
+can then be installed from the Evergreen update banner. Use the same AppId so an
+existing installer installation updates in place and keeps its ProgramData data.
+
+The signed update registry is served by `cloud_portal.api`. Deploy it with
+`cloud-deploy.yml` before publishing a Windows release. Configure
+`CAMERA_UPDATE_PUBLISH_KEY` in the portal host environment and as a GitHub
+production environment secret. The release workflow also needs
+`CAMERA_UPDATE_SIGNING_PRIVATE_KEY`; keep that private key out of Git and out of
+the portal host. The matching public key is embedded in the client updater.
+Generate a replacement pair with `python tools\generate_update_signing_key.py`
+only when rotating keys, then update the embedded public key and GitHub secret
+together.
+
+Keep `./data` on persistent storage on the cloud host. Its HTTPS reverse proxy
+must allow request bodies up to 1 GB and long uploads for the installer.
+
+Production release workflow: run **Camera Eye Windows Release** with `publish`
+enabled. It downloads model assets at pinned SHA-256 values, builds without the
+review license bypass, versions the installer, signs a manifest, and publishes
+the installer plus manifest. Increase `APP_VERSION` in
+`camera_service/version.py` for each new release. The auto-update service uses
+HTTPS and verifies both the signed manifest and installer checksum. Installer
+elevation may show a Windows UAC prompt.
+
 PyInstaller packages the app but is not strong source-code protection. Code signing, model delivery, and production license/cloud configuration can be handled after the local review is accepted.

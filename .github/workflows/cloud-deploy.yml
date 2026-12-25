@@ -15,17 +15,6 @@ jobs:
     environment: production
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_USER: ci
-          POSTGRES_PASSWORD: isolated-ci-password
-          POSTGRES_DB: camera_ci
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U ci -d camera_ci"
-          --health-interval 5s --health-timeout 5s --health-retries 12
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -37,19 +26,11 @@ jobs:
           cache-dependency-path: requirements-ci.txt
       - name: Install test dependencies
         run: python -m pip install -r requirements-ci.txt
-      - name: Create disposable PostgreSQL integration database
-        run: |
-          python - <<'PY'
-          from sqlalchemy import create_engine, text
-          engine = create_engine("postgresql+psycopg://ci:isolated-ci-password@127.0.0.1:5432/camera_ci")
-          with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as connection:
-              connection.execute(text("CREATE DATABASE camera_eye_test"))
-          engine.dispose()
-          PY
       - name: Validate cloud code
         env:
-          SNAPKEY_TEST_DATABASE_URL: postgresql+psycopg://ci:isolated-ci-password@127.0.0.1:5432/camera_eye_test
-          SNAPKEY_REQUIRE_POSTGRES_TESTS: '1'
+          SNAPKEY_PORTAL_DB: ${{ runner.temp }}/portal-ci.db
+          SNAPKEY_UPDATE_DIR: ${{ runner.temp }}/evergreen-updates
+          CAMERA_UPDATE_PUBLISH_KEY: ci-publish-key
         run: |
           python -m compileall -q camera_service cloud_portal tools
           python -m pytest tests -q
@@ -66,7 +47,9 @@ jobs:
           trap 'docker rm -f camera-eye-ci-smoke >/dev/null 2>&1 || true' EXIT
           docker run -d --name camera-eye-ci-smoke --network host \
             -e SNAPKEY_ENV=production \
-            -e SNAPKEY_DATABASE_URL=postgresql+psycopg://ci:isolated-ci-password@127.0.0.1:5432/camera_ci \
+            -e SNAPKEY_PORTAL_DB=/tmp/cloud_portal.db \
+            -e SNAPKEY_UPDATE_DIR=/tmp/evergreen-updates \
+            -e CAMERA_UPDATE_PUBLISH_KEY=ci-publish-key \
             "camera-eye-portal:$GITHUB_SHA"
           healthy=false
           for attempt in {1..60}; do
@@ -85,7 +68,7 @@ jobs:
             docker logs --tail 80 camera-eye-ci-smoke
             exit 1
           fi
-          docker exec camera-eye-ci-smoke python -c 'import os; from sqlalchemy import create_engine,text; e=create_engine(os.environ["SNAPKEY_DATABASE_URL"]); c=e.connect(); assert c.execute(text("SELECT 1")).scalar()==1; c.close()'
+          docker exec camera-eye-ci-smoke python -c 'from cloud_portal.storage import PortalStore; PortalStore("/tmp/update-api-check.db")'
           docker save "camera-eye-portal:$GITHUB_SHA" | gzip > "$RUNNER_TEMP/camera-eye-image.tar.gz"
       - name: Deploy exact tested image
         shell: bash

@@ -1,0 +1,14 @@
+services:
+  portal:
+    image: ${PORTAL_IMAGE:-camera-eye-portal:latest}
+    restart: unless-stopped
+    environment:
+      SNAPKEY_PORTAL_DB: /data/cloud_portal.db
+      SNAPKEY_UPDATE_DIR: /data/evergreen-updates
+      EVERGREEN_UPDATE_BASE_URL: ${EVERGREEN_UPDATE_BASE_URL:-https://camera.snapkey.ai}
+      CAMERA_UPDATE_PUBLISH_KEY: ${CAMERA_UPDATE_PUBLISH_KEY:?Set CAMERA_UPDATE_PUBLISH_KEY in the server environment}
+      SNAPKEY_EDGE_API_TOKEN: ${SNAPKEY_EDGE_API_TOKEN:-}
+    volumes:
+      - ./data:/data
+    ports:
+      - "127.0.0.1:8000:8000"

@@ -1,12 +1,19 @@
 # Evergreen Windows Installer Build Script
 
 param (
-    [bool]$CleanBuild = $true
+    [bool]$CleanBuild = $true,
+    [ValidateSet("review", "production")][string]$BuildChannel = "review",
+    [string]$Version = ""
 )
 
 $ErrorActionPreference = "Stop"
 $ProjectRoot = Resolve-Path (Join-Path $PSScriptRoot "..\..")
 Set-Location $ProjectRoot
+
+$PythonPath = Join-Path $ProjectRoot ".venv311\Scripts\python.exe"
+if (-not (Test-Path $PythonPath)) {
+    $PythonPath = (Get-Command python -ErrorAction Stop).Source
+}
 
 $BuildScript = Join-Path $ProjectRoot "packaging\windows\build_windows.ps1"
 $InstallerScript = Join-Path $ProjectRoot "packaging\windows\CameraAutomationInstaller.iss"
@@ -14,7 +21,7 @@ $ExpectedAppExe = Join-Path $ProjectRoot "dist\Evergreen.exe"
 $ExpectedInstaller = Join-Path $ProjectRoot "dist\installer\EvergreenSetup.exe"
 
 Write-Host "Building application package..."
-& $BuildScript -CleanBuild $CleanBuild
+& $BuildScript -CleanBuild $CleanBuild -BuildChannel $BuildChannel -Version $Version
 if ($LASTEXITCODE -ne 0) {
     throw "Application build failed."
 }
@@ -48,7 +55,10 @@ Then run:
 
 $Iscc = $IsccCommand.Source
 Write-Host "Building installer with Inno Setup: $Iscc"
-& $Iscc $InstallerScript
+if ([string]::IsNullOrWhiteSpace($Version)) {
+    $Version = & $PythonPath -c "from camera_service.version import APP_VERSION; print(APP_VERSION)"
+}
+& $Iscc "/DMyAppVersion=$Version" $InstallerScript
 if ($LASTEXITCODE -ne 0) {
     throw "Installer build failed."
 }
@@ -60,4 +70,5 @@ if (-not (Test-Path $ExpectedInstaller)) {
 $InstallerInfo = Get-Item $ExpectedInstaller
 Write-Host "Installer created:"
 Write-Host $ExpectedInstaller
+Write-Host "Build channel: $BuildChannel; version: $Version"
 Write-Host ("Size: {0:N2} MB" -f ($InstallerInfo.Length / 1MB))

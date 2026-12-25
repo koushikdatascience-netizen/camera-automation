@@ -26,6 +26,7 @@ config.yaml
 *.sqlite3-wal
 
 data/
+data/evergreen_update_signing_private.key
 data/models/object_security/
 logs/
 clips/

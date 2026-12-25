@@ -1,12 +1,21 @@
 from __future__ import annotations
 
 import os
+import hashlib
+import hmac
+import json
+import re
+import base64
+import tempfile
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 
-from fastapi import Depends, FastAPI, Header, HTTPException
-from fastapi.responses import HTMLResponse
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from camera_service.licensing import sign_license_payload
 from cloud_portal.storage import PortalStore
@@ -14,6 +23,30 @@ from cloud_portal.storage import PortalStore
 
 store = PortalStore(os.getenv("SNAPKEY_PORTAL_DB", "data/cloud_portal.db"))
 app = FastAPI(title="SnapKey Vision AI Portal")
+UPDATE_DIR = Path(os.getenv("SNAPKEY_UPDATE_DIR", "data/evergreen-updates")).resolve()
+UPDATE_BASE_URL = os.getenv("EVERGREEN_UPDATE_BASE_URL", "https://camera.snapkey.ai").rstrip("/")
+MAX_UPDATE_BYTES = 1024 * 1024 * 1024
+UPDATE_PUBLIC_KEY_B64 = "pLxBXZaof2aNU/xjOefNWLqm7/4DvEY6l6mUnCnd7aw="
+
+
+def _release_version(value: str) -> tuple[int, ...]:
+    if not re.fullmatch(r"\d+\.\d+\.\d+", value or ""):
+        raise HTTPException(400, "version must use MAJOR.MINOR.PATCH format")
+    return tuple(int(part) for part in value.split("."))
+
+
+def _current_stable_manifest() -> dict | None:
+    path = UPDATE_DIR / "stable-windows-x64.json"
+    if not path.is_file():
+        return None
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _canonical_json(data: dict[str, Any]) -> bytes:
+    return json.dumps(data, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
 
 class LicenseIssueRequest(BaseModel):
@@ -39,6 +72,101 @@ def require_edge_token(authorization: str | None = Header(default=None)) -> None
 @app.get("/health")
 def health():
     return {"status": "ok", "service": "snapkey-portal"}
+
+
+@app.get("/v1/edge-updates/latest")
+def latest_edge_update(
+    channel: str = Query(default="stable", pattern="^stable$"),
+    platform: str = Query(default="windows-x64", pattern="^windows-x64$"),
+):
+    document = _current_stable_manifest()
+    if not document:
+        raise HTTPException(404, "No Evergreen update has been published")
+    return JSONResponse(document, headers={"Cache-Control": "no-store, max-age=0"})
+
+
+@app.get("/v1/edge-updates/{version}/installer")
+def download_edge_update(version: str, build_id: str):
+    _release_version(version)
+    if not re.fullmatch(r"[0-9a-f]{7,64}", build_id or ""):
+        raise HTTPException(400, "Invalid build id")
+    path = UPDATE_DIR / version / f"EvergreenSetup-{build_id[:12]}.exe"
+    if not path.is_file():
+        raise HTTPException(404, "Installer not found")
+    return FileResponse(path, media_type="application/octet-stream", filename=f"EvergreenSetup-{version}.exe", headers={"Cache-Control": "public, max-age=31536000, immutable"})
+
+
+@app.post("/internal/v1/edge-updates/publish")
+def publish_edge_update(
+    installer: UploadFile = File(...),
+    signed_manifest: str = Form(..., alias="manifest"),
+    publish_key: str | None = Header(default=None, alias="X-Update-Publish-Key"),
+):
+    expected = os.getenv("CAMERA_UPDATE_PUBLISH_KEY", "").strip()
+    if not expected or not publish_key or not hmac.compare_digest(publish_key, expected):
+        raise HTTPException(401, "Invalid update publish key")
+    try:
+        document = json.loads(signed_manifest)
+        payload = document["manifest"]
+        signature = str(document["signature"])
+        public_key = Ed25519PublicKey.from_public_bytes(base64.b64decode(UPDATE_PUBLIC_KEY_B64))
+        public_key.verify(base64.b64decode(signature), _canonical_json(payload))
+    except (ValueError, KeyError, TypeError, InvalidSignature) as exc:
+        raise HTTPException(400, "Invalid signed update manifest") from exc
+    version = str(payload.get("version") or "")
+    build_id = str(payload.get("build_id") or "")
+    sha256 = str(payload.get("sha256") or "").lower()
+    version_parts = _release_version(version)
+    if payload.get("channel") != "stable" or payload.get("platform") != "windows-x64":
+        raise HTTPException(400, "Manifest is not for stable Windows x64")
+    if not re.fullmatch(r"[0-9a-f]{7,64}", build_id) or not re.fullmatch(r"[0-9a-f]{64}", sha256):
+        raise HTTPException(400, "Invalid build id or SHA-256 checksum")
+    expected_url = f"{UPDATE_BASE_URL}/v1/edge-updates/{version}/installer?build_id={build_id}"
+    if payload.get("installer_url") != expected_url:
+        raise HTTPException(400, "Manifest installer URL does not match this update registry")
+    existing = _current_stable_manifest()
+    if existing:
+        old_parts = _release_version(str(existing.get("manifest", {}).get("version", "")))
+        if version_parts <= old_parts:
+            raise HTTPException(409, "A stable release must have a greater version than the current release")
+    UPDATE_DIR.mkdir(parents=True, exist_ok=True)
+    release_dir = UPDATE_DIR / version
+    release_dir.mkdir(parents=True, exist_ok=True)
+    target = release_dir / f"EvergreenSetup-{build_id[:12]}.exe"
+    digest = hashlib.sha256()
+    total = 0
+    temp_name = None
+    try:
+        with tempfile.NamedTemporaryFile(prefix="upload-", suffix=".part", dir=release_dir, delete=False) as output:
+            temp_name = output.name
+            while True:
+                chunk = installer.file.read(1024 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > MAX_UPDATE_BYTES:
+                    raise HTTPException(413, "Installer exceeds the maximum allowed size")
+                digest.update(chunk)
+                output.write(chunk)
+        actual_sha = digest.hexdigest()
+        if not hmac.compare_digest(actual_sha, sha256.lower()):
+            raise HTTPException(400, "Installer checksum does not match the published SHA-256")
+        os.replace(temp_name, target)
+        if actual_sha != sha256 or int(payload.get("size_bytes", -1)) != total:
+            raise HTTPException(400, "Installer does not match the signed manifest")
+        manifest_path = release_dir / "manifest.json"
+        manifest_tmp = manifest_path.with_suffix(".json.part")
+        manifest_tmp.write_text(json.dumps(document, sort_keys=True, separators=(",", ":")), encoding="utf-8")
+        os.replace(manifest_tmp, manifest_path)
+        latest_path = UPDATE_DIR / "stable-windows-x64.json"
+        latest_tmp = latest_path.with_suffix(".json.part")
+        latest_tmp.write_text(json.dumps(document, sort_keys=True, separators=(",", ":")), encoding="utf-8")
+        os.replace(latest_tmp, latest_path)
+        return {"published": True, "version": version, "build_id": build_id, "sha256": actual_sha}
+    finally:
+        if temp_name and os.path.exists(temp_name):
+            os.unlink(temp_name)
+        installer.file.close()
 
 
 @app.get("/", response_class=HTMLResponse)

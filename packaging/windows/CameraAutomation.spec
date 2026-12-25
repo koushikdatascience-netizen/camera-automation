@@ -3,6 +3,7 @@
 
 from pathlib import Path
 import sysconfig
+import os
 from PyInstaller.utils.hooks import collect_submodules
 
 
@@ -53,6 +54,10 @@ for package_name in ("insightface.app", "insightface.model_zoo", "insightface.ut
 
 hiddenimports += collect_submodules("camera_service")
 
+runtime_hooks = []
+if os.environ.get("EVERGREEN_BUILD_CHANNEL", "review") == "review":
+    runtime_hooks.append("packaging/windows/review_mode_hook.py")
+
 
 a = Analysis(
     ["../../camera_service/launcher.py"],
@@ -61,7 +66,7 @@ a = Analysis(
     datas=datas,
     hiddenimports=hiddenimports,
     hookspath=[],
-    runtime_hooks=["packaging/windows/review_mode_hook.py"],
+    runtime_hooks=runtime_hooks,
     excludes=[
         "tkinter",
         "tkinter.constants",
